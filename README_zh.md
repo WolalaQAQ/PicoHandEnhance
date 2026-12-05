@@ -2,10 +2,10 @@
 
 # PicoHandEnhance
 
-**为 PICO 4 Pro 带来原生 Hexagon HTA 加速的 Quest 2 v2.10.0 热切换手部追踪，以及系统级 `XR_META_simultaneous_hands_and_controllers` OpenXR 多模态支持。**
+**为 PICO 4 / PICO 4 Pro 与 PICO Neo 3 带来原生 Hexagon HTA 加速的 Quest 2 v2.10.0 热切换手部追踪，以及系统级 `XR_META_simultaneous_hands_and_controllers` OpenXR 多模态支持。**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/PICO%204%20Pro-PICO%20OS%205.13.7-orange.svg)](#环境要求)
+[![Platform](https://img.shields.io/badge/PICO%204%20%2F%20Neo%203-PICO%20OS%205.13.7-orange.svg)](#环境要求)
 [![Releases](https://img.shields.io/github/v/release/WolalaQAQ/PicoHandEnhance)](https://github.com/WolalaQAQ/PicoHandEnhance/releases)
 
 [English](README.md) | **简体中文**
@@ -16,13 +16,13 @@
 
 ---
 
-**PicoHandEnhance** 是面向 **PICO 4 Pro**（`PICO OS 5.13.7`，Magisk，SELinux Enforcing）的手部追踪增强模块。它通过双引擎路由库在骁龙 XR2 Gen 1 的 Hexagon Tensor Accelerator（HTA）上原生运行 Quest 2 v2.10.0（`DETV62 + DPEV30MG + MGV30MG`）手追流水线，同时保留随时热切回 PICO 原厂手追的能力。
+**PicoHandEnhance** 是面向 **PICO 4 / PICO 4 Pro**（社区反馈亦兼容 **PICO Neo 3**；`PICO OS 5.13.7`，Magisk，SELinux Enforcing）的手部追踪增强模块。它通过双引擎路由库在骁龙 XR2 Gen 1 的 Hexagon Tensor Accelerator（HTA）上原生运行 Quest 2 v2.10.0（`DETV62 + DPEV30MG + MGV30MG`）手追流水线，同时保留随时热切回 PICO 原厂手追的能力。
 
 本仓库与 GitHub Releases **仅分发纯开源代码与开源构建产物**，不包含任何 Meta 模型、Quest 固件文件、PICO 系统库或签名私钥。PICO 原厂 `libHandTracking.so` 会在刷入 Magisk 模块时从你的头显本机自动备份，Quest 2 运行时资产则由你在本地运行 `prepare_assets.py` 从自备固件源提取并注入模块。通过 Magisk 挂载系统库属于系统级修改，请自行评估风险；禁用或卸载模块后重启即可完全恢复原厂状态。
 
 ## 主要功能
 
-- **原生 Hexagon HTA 运行 Quest 2 v2.10.0 手追**：在 PICO 4 Pro 的高通 HTA 上执行 `DETV62` 手部检测与 `DPEV30MG`（`_image_encoder` + `_fusion`），在 CPU 上执行 `MGV30MG` 微手势推理，完整对接 PICO `pvrtrackingservice` ABI 与 `HandDetectToSlam` 共享内存。
+- **原生 Hexagon HTA 运行 Quest 2 v2.10.0 手追**：在头显的高通 HTA 上执行 `DETV62` 手部检测与 `DPEV30MG`（`_image_encoder` + `_fusion`），在 CPU 上执行 `MGV30MG` 微手势推理，完整对接 PICO `pvrtrackingservice` ABI 与 `HandDetectToSlam` 共享内存。
 - **双引擎实时热切换**：无需重启即可在 Quest 2 与 PICO 原厂手追之间 1 帧热切，支持在线调节检测间隔（`1–6` 帧）、重置在线标定与重试后端初始化。
 - **系统级 OpenXR 多模态扩展层**：通过 Magisk 挂载 64/32 位 `libopenxr_forwardloader.so`，向支持该扩展的 OpenXR 应用暴露标准 `XR_META_simultaneous_hands_and_controllers`，支持握柄手部防鬼手抑制距离调节；若底层运行时已原生支持该扩展则自动透明直通。
 - **免 Root 中英双语配套应用（`com.pico.handenhance`）**：零 Android 权限、零 `su`/子进程执行、零联网权限，随系统语言自动切换简体中文/英文。应用仅通过应用沙盒内的文件邮箱与模块自带的 `pico_hand_panel` 守护进程通信，后者强制校验包 UID、目录 inode 及编译期固化的 APK 签名证书 SHA-256。
@@ -31,13 +31,13 @@
 
 | 项目 | 要求 |
 | --- | --- |
-| **头显** | PICO 4 Pro（`A8110`，Snapdragon XR2 Gen 1） |
+| **头显** | PICO 4 Pro / PICO 4（`A8110`，Snapdragon XR2 Gen 1；不含 PICO 4 Ultra）；PICO Neo 3（`A7H10`，Snapdragon XR2 Gen 1，社区实测可用，见下方说明） |
 | **系统固件** | PICO OS 5.13.7（Android 10 / API 29，`arm64-v8a`） |
 | **Root** | Magisk v20.4+（支持 SELinux Enforcing） |
-| **资产准备环境（PC）** | Python 3.10+、`numpy`、已连接 PICO 4 Pro 的 ADB |
+| **资产准备环境（PC）** | Python 3.10+、`numpy`、已连接 PICO 头显的 ADB |
 | **Quest 2 固件源** | 完整版 Quest 2（`hollywood`）v2.10.0 OTA 构建号 `52371960014500150`（用户自备） |
 
-刷入脚本在安装前会自动校验 Android SDK 29、`arm64-v8a`、必要 PICO 系统库、机型与 `5.13.7` 系统版本，避免误刷到不兼容设备或固件。
+刷入脚本在安装前会自动校验 Android SDK 29、`arm64-v8a`、必要 PICO 系统库、机型（`A8110`）与 `5.13.7` 系统版本，避免误刷到不兼容设备或固件。若在 **PICO Neo 3**（`A7H10`）等社区测试机型或其他 XR2 Gen 1 固件上使用，请先执行 `adb shell touch /data/local/tmp/phe_allow_untested` 跳过机型/版本校验后再刷入（请自行评估风险）。
 
 ## 安装指南
 
@@ -64,7 +64,7 @@ pip install numpy
 
 ### 3. 提取资产并合成可刷入的 Magisk ZIP
 
-通过 ADB 连接你的 PICO 4 Pro（仅用于一次性读取 `/vendor/lib64/libhta_hexagon_runtime.so` 的 HTA Op 表，不会在本地保留该系统库），然后运行下面任意一条单行命令（Windows PowerShell、CMD、macOS 与 Linux 通用）：
+通过 ADB 连接你的 PICO 头显（仅用于一次性读取 `/vendor/lib64/libhta_hexagon_runtime.so` 的 HTA Op 表，不会在本地保留该系统库），然后运行下面任意一条单行命令（Windows PowerShell、CMD、macOS 与 Linux 通用）：
 
 ```bash
 # 方式 A：填入自备 Quest 2 完整 OTA 直链，按需 HTTP Range 提取
@@ -77,7 +77,7 @@ python prepare_assets.py --quest-ota "/path/to/quest2_hollywood_5237196001450015
 python prepare_assets.py --quest-dir "/path/to/etc/handtracking/runtime" --base-zip PicoHandEnhance-base-v1.0.0.zip
 ```
 
-执行完成后会在基础包同目录生成 `PicoHandEnhance-v1.0.0-ready.zip`（可用 `--out-zip` 指定输出路径）。若本地已有从 PICO 4 Pro 拉取的 `libhta_hexagon_runtime.so`，也可附加 `--pico-hta-so "/path/to/libhta_hexagon_runtime.so"` 完全离线运行。
+执行完成后会在基础包同目录生成 `PicoHandEnhance-v1.0.0-ready.zip`（可用 `--out-zip` 指定输出路径）。若本地已有从 PICO 头显拉取的 `libhta_hexagon_runtime.so`，也可附加 `--pico-hta-so "/path/to/libhta_hexagon_runtime.so"` 完全离线运行。
 
 ### 4. 刷入模块并安装配套应用
 

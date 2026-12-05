@@ -2,10 +2,10 @@
 
 # PicoHandEnhance
 
-**Quest 2 v2.10.0 HTA hand tracking (hot-switchable) and system-wide `XR_META_simultaneous_hands_and_controllers` OpenXR multimodal support for PICO 4 Pro.**
+**Quest 2 v2.10.0 HTA hand tracking (hot-switchable) and system-wide `XR_META_simultaneous_hands_and_controllers` OpenXR multimodal support for PICO 4 / PICO 4 Pro and PICO Neo 3.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/PICO%204%20Pro-PICO%20OS%205.13.7-orange.svg)](#requirements)
+[![Platform](https://img.shields.io/badge/PICO%204%20%2F%20Neo%203-PICO%20OS%205.13.7-orange.svg)](#requirements)
 [![Releases](https://img.shields.io/github/v/release/WolalaQAQ/PicoHandEnhance)](https://github.com/WolalaQAQ/PicoHandEnhance/releases)
 
 **English** | [简体中文](README_zh.md)
@@ -16,13 +16,13 @@
 
 ---
 
-**PicoHandEnhance** replaces the hand-tracking runtime on **PICO 4 Pro** (`PICO OS 5.13.7`, Magisk, SELinux Enforcing) with a dual-engine router that runs the Quest 2 v2.10.0 (`DETV62 + DPEV30MG + MGV30MG`) pipeline natively on the Snapdragon XR2 Gen 1 Hexagon Tensor Accelerator (HTA), while letting you hot-switch back to stock PICO hand tracking at any time.
+**PicoHandEnhance** replaces the hand-tracking runtime on **PICO 4 / PICO 4 Pro** (with community-reported support on **PICO Neo 3**; `PICO OS 5.13.7`, Magisk, SELinux Enforcing) with a dual-engine router that runs the Quest 2 v2.10.0 (`DETV62 + DPEV30MG + MGV30MG`) pipeline natively on the Snapdragon XR2 Gen 1 Hexagon Tensor Accelerator (HTA), while letting you hot-switch back to stock PICO hand tracking at any time.
 
 This repository and its GitHub Releases distribute **open-source code and open-source binaries only**. No Meta models, Quest firmware files, PICO system libraries, or private signing keys are included. Stock PICO `libHandTracking.so` is backed up locally from your headset during Magisk installation, and Quest 2 runtime assets are extracted locally by `prepare_assets.py` from a firmware source you supply. Modifying system libraries with Magisk is done at your own risk; uninstalling or disabling the module restores stock behavior on the next boot.
 
 ## Features
 
-- **Native Hexagon HTA Quest 2 v2.10.0 pipeline**: Runs `DETV62` (hand detection) and `DPEV30MG` (`_image_encoder` + `_fusion`) on the PICO 4 Pro's Qualcomm HTA alongside `MGV30MG` microgesture inference on CPU, wired directly into PICO's `pvrtrackingservice` ABI and `HandDetectToSlam` shared memory.
+- **Native Hexagon HTA Quest 2 v2.10.0 pipeline**: Runs `DETV62` (hand detection) and `DPEV30MG` (`_image_encoder` + `_fusion`) on the headset's Qualcomm HTA alongside `MGV30MG` microgesture inference on CPU, wired directly into PICO's `pvrtrackingservice` ABI and `HandDetectToSlam` shared memory.
 - **Live dual-engine hot-switching**: Switch between the Quest engine and stock PICO hand tracking without rebooting, tune detection cadence (`1–6` frames), reset online calibration, or retry backend initialization on the fly.
 - **System-wide OpenXR multimodal layer**: Replaces 64-bit and 32-bit `libopenxr_forwardloader.so` via Magisk to expose `XR_META_simultaneous_hands_and_controllers` with configurable held-controller hand suppression distance. If an underlying runtime natively supports the extension, the layer passes calls straight through.
 - **Rootless bilingual companion app (`com.pico.handenhance`)**: Zero Android permissions, zero `su` execution, and zero network access, localized in English and Simplified Chinese. It communicates with the module-owned `pico_hand_panel` daemon strictly through an app-sandbox file mailbox authenticated by package UID, inode, and compile-time pinned APK certificate SHA-256.
@@ -31,13 +31,13 @@ This repository and its GitHub Releases distribute **open-source code and open-s
 
 | Item | Requirement |
 | --- | --- |
-| **Headset** | PICO 4 Pro (`A8110`, Snapdragon XR2 Gen 1) |
+| **Headset** | PICO 4 Pro / PICO 4 (`A8110`, Snapdragon XR2 Gen 1; excludes PICO 4 Ultra); PICO Neo 3 (`A7H10`, Snapdragon XR2 Gen 1, community-tested — see note below) |
 | **Firmware** | PICO OS 5.13.7 (Android 10 / API 29, `arm64-v8a`) |
 | **Root** | Magisk v20.4+ (SELinux Enforcing supported) |
-| **PC for asset prep** | Python 3.10+, `numpy`, and ADB connected to your PICO 4 Pro |
+| **PC for asset prep** | Python 3.10+, `numpy`, and ADB connected to your PICO headset |
 | **Quest 2 firmware** | Full Quest 2 (`hollywood`) v2.10.0 OTA build `52371960014500150` (user-supplied) |
 
-The Magisk installer verifies Android SDK 29, `arm64-v8a`, required PICO libraries, headset model, and PICO OS `5.13.7` before installing.
+The Magisk installer verifies Android SDK 29, `arm64-v8a`, required PICO libraries, headset model (`A8110`), and PICO OS `5.13.7` before installing. To install on community-tested or other XR2 Gen 1 headsets/firmware such as **PICO Neo 3** (`A7H10`), create the bypass flag `adb shell touch /data/local/tmp/phe_allow_untested` before flashing (at your own risk).
 
 ## Installation
 
@@ -64,7 +64,7 @@ pip install numpy
 
 ### 3. Prepare the ready-to-flash Magisk ZIP
 
-Connect your PICO 4 Pro over ADB (used once to read the HTA opcode table from `/vendor/lib64/libhta_hexagon_runtime.so` without storing it), then run one of the single-line commands below (works in Windows PowerShell, Command Prompt, macOS, and Linux):
+Connect your headset over ADB (used once to read the HTA opcode table from `/vendor/lib64/libhta_hexagon_runtime.so` without storing it), then run one of the single-line commands below (works in Windows PowerShell, Command Prompt, macOS, and Linux):
 
 ```bash
 # Option A: Stream only needed blocks from a user-supplied full OTA URL
@@ -86,7 +86,7 @@ This creates `PicoHandEnhance-v1.0.0-ready.zip` next to the base ZIP (override w
    adb push PicoHandEnhance-v1.0.0-ready.zip /sdcard/Download/
    adb install -r PicoHandEnhance-v1.0.0.apk
    ```
-2. Open **Magisk** on your PICO 4 Pro, tap **Modules → Install from storage**, and select `/sdcard/Download/PicoHandEnhance-v1.0.0-ready.zip`. During installation, `customize.sh` automatically backs up your headset's genuine stock `/system/lib64/libHandTracking.so` to `libHandTracking_orig.so`.
+2. Open **Magisk** on your PICO headset, tap **Modules → Install from storage**, and select `/sdcard/Download/PicoHandEnhance-v1.0.0-ready.zip`. During installation, `customize.sh` automatically backs up your headset's genuine stock `/system/lib64/libHandTracking.so` to `libHandTracking_orig.so`.
 3. **Reboot the headset once** so Magisk mounts `libHandTracking.so` and 64/32-bit `libopenxr_forwardloader.so` cleanly.
 4. Make sure **Hand Tracking** is enabled in PICO OS Settings.
 
