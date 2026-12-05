@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.0.1] - 2026-12-05
+
+### Changes
+- **PICO Neo 3 (`A7H10`) installer & tooling support on PICO OS `5.13.7`**: Updated `magisk/customize.sh` to allow `A7H10` alongside `A8110` while keeping the strict `PICO OS 5.13.7` firmware check (`A8110` continues to verify the exact stock `libHandTracking.so` SHA-256; `A7H10` uses the fail-closed ELF + size + non-wrapper verification path).
+- **Multi-device ADB auto-selection**: Updated `scripts/prepare_assets.py` (and unit tests) to recognize `A7H10` / `PICOA7H10` in addition to `A8110` / `PICOA8110`.
+- **Documentation**: Updated English and Simplified Chinese READMEs to reflect compatibility with **PICO 4 / PICO 4 Pro** (`A8110`, excluding PICO 4 Ultra) and community-tested **PICO Neo 3** (`A7H10`) on `PICO OS 5.13.7`. Thanks to [@Deadofnothing](https://github.com/Deadofnothing) for testing and PR #1.
+
+### Notes
+- No changes to the native hand-tracking runtime, OpenXR multimodal layer, or companion app logic compared to `v1.0.0`. Existing **PICO 4 Pro** users on `v1.0.0` do not need to re-flash.
+
 ## [1.0.0] - 2026-12-02
 
 ### Features

@@ -1,5 +1,15 @@
 # 更新日志
 
+## [1.0.1] - 2026-12-05
+
+### 变更内容
+- **安装脚本放行 PICO Neo 3（`A7H10`，限定 `PICO OS 5.13.7`）**：更新 `magisk/customize.sh`，在保持严格 `PICO OS 5.13.7` 系统版本校验的前提下同时放行 `A8110` 与 `A7H10`（`A8110` 继续校验原厂 `libHandTracking.so` 精确 SHA-256，`A7H10` 走 fail-closed ELF + 体积 + 非 wrapper 校验路径）。
+- **多设备 ADB 自动识别**：更新 `scripts/prepare_assets.py` 及单元测试，支持自动识别 `A7H10` / `PICOA7H10` 与 `A8110` / `PICOA8110`。
+- **双语文档同步**：更新中英文 README，补充 **PICO 4 / PICO 4 Pro**（`A8110`，不含 PICO 4 Ultra）与社区实测 **PICO Neo 3**（`A7H10`）在 `PICO OS 5.13.7` 上的兼容说明。感谢 [@Deadofnothing](https://github.com/Deadofnothing) 的测试与 PR #1。
+
+### 说明
+- 原生手追引擎、OpenXR 多模态层及配套应用核心逻辑相对 `v1.0.0` 无变更，已在 **PICO 4 Pro** 上使用 `v1.0.0` 的用户无需重刷。
+
 ## [1.0.0] - 2026-12-02
 
 ### Features

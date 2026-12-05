@@ -68,25 +68,25 @@ pip install numpy
 
 ```bash
 # 方式 A：填入自备 Quest 2 完整 OTA 直链，按需 HTTP Range 提取
-python prepare_assets.py --quest-url "<你自行获取的 Quest 2 52371960014500150 完整 OTA 直链>" --base-zip PicoHandEnhance-base-v1.0.0.zip
+python prepare_assets.py --quest-url "<你自行获取的 Quest 2 52371960014500150 完整 OTA 直链>" --base-zip PicoHandEnhance-base-v1.0.1.zip
 
 # 方式 B：从本地 Quest 2 完整 OTA ZIP 惰性提取
-python prepare_assets.py --quest-ota "/path/to/quest2_hollywood_52371960014500150.zip" --base-zip PicoHandEnhance-base-v1.0.0.zip
+python prepare_assets.py --quest-ota "/path/to/quest2_hollywood_52371960014500150.zip" --base-zip PicoHandEnhance-base-v1.0.1.zip
 
 # 方式 C：从本地已解压的 Quest 2 手追运行时目录打包
-python prepare_assets.py --quest-dir "/path/to/etc/handtracking/runtime" --base-zip PicoHandEnhance-base-v1.0.0.zip
+python prepare_assets.py --quest-dir "/path/to/etc/handtracking/runtime" --base-zip PicoHandEnhance-base-v1.0.1.zip
 ```
 
-执行完成后会在基础包同目录生成 `PicoHandEnhance-v1.0.0-ready.zip`（可用 `--out-zip` 指定输出路径）。若本地已有从 PICO 头显拉取的 `libhta_hexagon_runtime.so`，也可附加 `--pico-hta-so "/path/to/libhta_hexagon_runtime.so"` 完全离线运行。
+执行完成后会在基础包同目录生成 `PicoHandEnhance-v1.0.1-ready.zip`（可用 `--out-zip` 指定输出路径）。若本地已有从 PICO 头显拉取的 `libhta_hexagon_runtime.so`，也可附加 `--pico-hta-so "/path/to/libhta_hexagon_runtime.so"` 完全离线运行。
 
 ### 4. 刷入模块并安装配套应用
 
 1. 将生成的成品 ZIP 推送到头显并安装配套应用：
    ```bash
-   adb push PicoHandEnhance-v1.0.0-ready.zip /sdcard/Download/
-   adb install -r PicoHandEnhance-v1.0.0.apk
+   adb push PicoHandEnhance-v1.0.1-ready.zip /sdcard/Download/
+   adb install -r PicoHandEnhance-v1.0.1.apk
    ```
-2. 在头显中打开 **Magisk** → **模块 → 从本地安装**，选择 `/sdcard/Download/PicoHandEnhance-v1.0.0-ready.zip`。刷入时 `customize.sh` 会自动将你本机原厂 `/system/lib64/libHandTracking.so` 备份为模块内的 `libHandTracking_orig.so`。
+2. 在头显中打开 **Magisk** → **模块 → 从本地安装**，选择 `/sdcard/Download/PicoHandEnhance-v1.0.1-ready.zip`。刷入时 `customize.sh` 会自动将你本机原厂 `/system/lib64/libHandTracking.so` 备份为模块内的 `libHandTracking_orig.so`。
 3. **重启头显一次**，使 Magisk 挂载 `libHandTracking.so` 与 64/32 位 `libopenxr_forwardloader.so`。
 4. 确认已在 PICO 系统设置中开启**手部追踪**。
 
@@ -116,7 +116,7 @@ export PHE_KEY_PASS="<KEY_PASS>"
 python scripts/build.py --keystore /path/to/release.keystore --key-alias "<KEY_ALIAS>" --test-host
 
 # 运行仓库边界校验与单元测试
-python scripts/check_repo.py --base-zip build/release/PicoHandEnhance-base-v1.0.0.zip
+python scripts/check_repo.py --base-zip build/release/PicoHandEnhance-base-v1.0.1.zip
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
