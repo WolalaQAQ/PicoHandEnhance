@@ -31,13 +31,13 @@
 
 | 项目 | 要求 |
 | --- | --- |
-| **头显** | PICO 4 Pro / PICO 4（`A8110`，Snapdragon XR2 Gen 1；不含 PICO 4 Ultra）；PICO Neo 3（`A7H10`，Snapdragon XR2 Gen 1，社区实测可用，见下方说明） |
+| **头显** | PICO 4 Pro / PICO 4（`A8110`，Snapdragon XR2 Gen 1；不含 PICO 4 Ultra）；PICO Neo 3（`A7H10`，Snapdragon XR2 Gen 1，社区实测可用） |
 | **系统固件** | PICO OS 5.13.7（Android 10 / API 29，`arm64-v8a`） |
 | **Root** | Magisk v20.4+（支持 SELinux Enforcing） |
 | **资产准备环境（PC）** | Python 3.10+、`numpy`、已连接 PICO 头显的 ADB |
 | **Quest 2 固件源** | 完整版 Quest 2（`hollywood`）v2.10.0 OTA 构建号 `52371960014500150`（用户自备） |
 
-刷入脚本在安装前会自动校验 Android SDK 29、`arm64-v8a`、必要 PICO 系统库、机型（`A8110`）与 `5.13.7` 系统版本，避免误刷到不兼容设备或固件。若在 **PICO Neo 3**（`A7H10`）等社区测试机型或其他 XR2 Gen 1 固件上使用，请先执行 `adb shell touch /data/local/tmp/phe_allow_untested` 跳过机型/版本校验后再刷入（请自行评估风险）。
+刷入脚本在安装前会自动校验 Android SDK 29、`arm64-v8a`、必要 PICO 系统库、受支持机型（`A8110` / `A7H10`）与 `5.13.7` 系统版本，避免误刷到不兼容设备或固件。
 
 ## 安装指南
 

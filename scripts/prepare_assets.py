@@ -13,10 +13,10 @@ Supported Quest 2 v2.10.0 (`hollywood`, build 52371960014500150) sources:
   --quest-url <url>   User-supplied direct HTTP(S) URL to a Quest 2 OTA ZIP
                       (uses HTTP Range requests to fetch only ~10-15 MB of odm blocks)
 
-Supported PICO 4 Pro HTA opcode table sources:
+Supported PICO HTA opcode table sources (PICO 4 / PICO 4 Pro / PICO Neo 3):
   --pico-hta-so <path> Local copy of /vendor/lib64/libhta_hexagon_runtime.so
   (default)            Auto-pulls /vendor/lib64/libhta_hexagon_runtime.so from the
-                       connected PICO 4 Pro via adb into a temporary file, parses
+                       connected PICO headset via adb into a temporary file, parses
                        `hta_hexagon_nn_op_names`, and deletes the temp file immediately.
 
 Outputs:
@@ -215,7 +215,7 @@ def select_adb_serial(devices_output: str) -> str:
         hint = f" Found non-ready entries: {', '.join(other)}." if other else ""
         raise RuntimeError(
             "No online ADB devices detected."
-            f"{hint} Connect your PICO 4 Pro over ADB (accept the USB debugging prompt), "
+            f"{hint} Connect your PICO headset over ADB (accept the USB debugging prompt), "
             "specify --serial <id>, or pass --pico-hta-so <local_path>."
         )
 
@@ -225,7 +225,8 @@ def select_adb_serial(devices_output: str) -> str:
     picos = [
         (s, m)
         for s, m in online
-        if m.get("model") == "A8110" or m.get("device") == "PICOA8110"
+        if m.get("model") in {"A8110", "A7H10"}
+        or m.get("device") in {"PICOA8110", "PICOA7H10"}
     ]
     if len(picos) == 1:
         return picos[0][0]
@@ -235,13 +236,13 @@ def select_adb_serial(devices_output: str) -> str:
             return usb_picos[0][0]
         listed = ", ".join(s for s, _ in picos)
         raise RuntimeError(
-            f"Multiple PICO 4 Pro ADB devices found ({listed}). "
+            f"Multiple PICO ADB devices found ({listed}). "
             "Specify which device to use with --serial <id> or pass --pico-hta-so <local_path>."
         )
 
     listed = ", ".join(s for s, _ in online)
     raise RuntimeError(
-        f"Multiple ADB devices connected ({listed}) and none identified as PICO 4 Pro (A8110). "
+        f"Multiple ADB devices connected ({listed}) and none identified as PICO 4 / PICO Neo 3 (A8110 / A7H10). "
         "Specify the target device with --serial <id> or pass --pico-hta-so <local_path>."
     )
 
@@ -310,7 +311,7 @@ def pull_pico_hta_so_via_adb(adb_bin: str, serial: str | None) -> bytes:
         )
         raise RuntimeError(
             f"Failed to read {remote_so} via adb (serial={serial}):\n{detail}\n"
-            "Connect your PICO 4 Pro over ADB (use --serial if multiple devices are attached) "
+            "Connect your PICO headset over ADB (use --serial if multiple devices are attached) "
             "or pass --pico-hta-so <local_path>."
         )
     finally:

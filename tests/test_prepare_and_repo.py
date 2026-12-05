@@ -269,13 +269,28 @@ class TestPrepareAssets(unittest.TestCase):
         )
         self.assertEqual(prepare_assets.select_adb_serial(multi_model), "USB_PICO_001")
 
-        # Multiple devices: prefer PICO 4 Pro (device:PICOA8110)
+        # Multiple devices: prefer PICO 4 / PICO 4 Pro (device:PICOA8110)
         multi_dev = (
             "List of devices attached\n"
             "OTHER_PHONE_01         device model:Pixel_8 device:shiba\n"
             "198.51.100.42:5555     device device:PICOA8110 transport_id:5\n"
         )
         self.assertEqual(prepare_assets.select_adb_serial(multi_dev), "198.51.100.42:5555")
+
+        # Multiple devices: prefer PICO Neo 3 (model:A7H10 / device:PICOA7H10)
+        multi_neo3_model = (
+            "List of devices attached\n"
+            "OTHER_PHONE_01         device model:Pixel_8 device:shiba\n"
+            "USB_NEO3_001           device product:A7H10 model:A7H10 device:PICOA7H10 transport_id:3\n"
+        )
+        self.assertEqual(prepare_assets.select_adb_serial(multi_neo3_model), "USB_NEO3_001")
+
+        multi_neo3_dev = (
+            "List of devices attached\n"
+            "OTHER_PHONE_01         device model:Pixel_8 device:shiba\n"
+            "198.51.100.43:5555     device device:PICOA7H10 transport_id:6\n"
+        )
+        self.assertEqual(prepare_assets.select_adb_serial(multi_neo3_dev), "198.51.100.43:5555")
 
         # USB + wireless of PICO 4 Pro: prefer USB serial
         usb_and_tcp = (

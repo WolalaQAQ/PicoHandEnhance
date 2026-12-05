@@ -3,4 +3,4 @@ name=PicoHandEnhance
 version=1.0.0
 versionCode=1
 author=WolalaQAQ
-description=Quest 2 v2.10.0 HTA Hand Tracking (hot-switchable) + system XR_META_simultaneous_hands_and_controllers OpenXR layer for PICO 4 Pro
+description=Quest 2 v2.10.0 HTA Hand Tracking (hot-switchable) + system XR_META_simultaneous_hands_and_controllers OpenXR layer for PICO 4 / PICO Neo 3

@@ -21,7 +21,7 @@ do
   if [ ! -f "$req_lib" ]; then
     ui_print "!"
     ui_print "! Missing required system library: $req_lib"
-    ui_print "! This headset or firmware does not match PICO 4 Pro PICO OS 5.13.7."
+    ui_print "! This headset or firmware does not match PICO 4 / PICO 4 Pro / PICO Neo 3 on PICO OS 5.13.7."
     ui_print "!"
     abort "Missing required PICO system library"
   fi
@@ -31,7 +31,11 @@ done
 MODEL="$(getprop ro.product.model)"
 DEVICE="$(getprop ro.product.device)"
 OS_VER="$(getprop ro.build.display.id)"
-if [ "$MODEL" != "A8110" ] || [ "$OS_VER" != "5.13.7" ]; then
+IS_SUPPORTED_MODEL=0
+case "$MODEL" in
+  A8110|A7H10) IS_SUPPORTED_MODEL=1 ;;
+esac
+if [ "$IS_SUPPORTED_MODEL" -ne 1 ] || [ "$OS_VER" != "5.13.7" ]; then
   if [ -f /data/local/tmp/phe_allow_untested ]; then
     ui_print "! Warning: untested device/firmware (model=$MODEL device=$DEVICE os=$OS_VER)"
     ui_print "! Continuing because /data/local/tmp/phe_allow_untested is present."
@@ -39,7 +43,7 @@ if [ "$MODEL" != "A8110" ] || [ "$OS_VER" != "5.13.7" ]; then
     ui_print "!"
     ui_print "! Untested device or firmware detected:"
     ui_print "!   model=$MODEL  device=$DEVICE  PICO OS=$OS_VER"
-    ui_print "! Verified target: PICO 4 Pro (A8110), PICO OS 5.13.7."
+    ui_print "! Supported targets: PICO 4 / PICO 4 Pro (A8110) and PICO Neo 3 (A7H10), PICO OS 5.13.7."
     ui_print "! To bypass for testing at your own risk, run:"
     ui_print "!   adb shell touch /data/local/tmp/phe_allow_untested"
     ui_print "!"
@@ -89,7 +93,7 @@ is_stock_ht_lib() {
     [ "$GOT_SHA" = "$STOCK_HT_SHA256" ] || return 1
     return 0
   fi
-  # Untested device/firmware path (only reachable via /data/local/tmp/phe_allow_untested):
+  # Non-A8110 supported models (e.g. PICO Neo 3 A7H10) and untested device/firmware overrides:
   # require valid sha256, >= 1 MiB size, and fail-closed absence of our wrapper marker.
   [ -n "$GOT_SHA" ] || return 1
   FILE_SZ="$(wc -c < "$1" 2>/dev/null | tr -d ' \n\r')"
