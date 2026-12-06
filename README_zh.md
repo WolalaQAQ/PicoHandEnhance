@@ -7,6 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/PICO%204%20%2F%20Neo%203-PICO%20OS%205.13.7-orange.svg)](#环境要求)
 [![Releases](https://img.shields.io/github/v/release/WolalaQAQ/PicoHandEnhance)](https://github.com/WolalaQAQ/PicoHandEnhance/releases)
+[![PicoEnhance](https://img.shields.io/badge/Suite-PicoEnhance-0A24FF.svg)](https://wolalaqaq.github.io/PicoEnhance/)
 
 [English](README.md) | **简体中文**
 
@@ -144,3 +145,7 @@ adb shell "su -c 'touch /data/adb/modules/pico_hand_enhance/disable && reboot'"
 ## 开源协议
 
 [MIT](LICENSE)
+
+---
+
+属于 **[PicoEnhance](https://wolalaqaq.github.io/PicoEnhance/)** 开源增强套件（[GitHub](https://github.com/WolalaQAQ/PicoEnhance)）。
