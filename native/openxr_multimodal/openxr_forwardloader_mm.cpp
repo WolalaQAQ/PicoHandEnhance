@@ -27,6 +27,7 @@ namespace {
 constexpr const char* kRuntimePackage      = "com.pico.xr.openxr_runtime";
 constexpr const char* kDriverLoaderClass   = "com.pico.xr.openxr_runtime.DriverLoader";
 constexpr const char* kPropMultimodalEn    = "persist.pxr.multimodal.enable";
+constexpr const char* kPropHandExtEn       = "persist.pxr.hand_ext.enable";
 constexpr jint        kCtxIncludeIgnoreSec = 3; // Context.CONTEXT_INCLUDE_CODE (1) | CONTEXT_IGNORE_SECURITY (2)
 
 enum class InitState : int {
@@ -284,13 +285,14 @@ void on_library_unload() {
     release_global_refs();
 }
 
-bool multimodal_layer_enabled() {
-    char buf[PROP_VALUE_MAX] = {};
-    const int n = __system_property_get(kPropMultimodalEn, buf);
-    if (n > 0 && buf[0] == '0' && buf[1] == '\0') {
-        return false;
-    }
-    return true;
+bool any_layer_feature_enabled() {
+    char buf_mm[PROP_VALUE_MAX] = {};
+    char buf_he[PROP_VALUE_MAX] = {};
+    const int n_mm = __system_property_get(kPropMultimodalEn, buf_mm);
+    const int n_he = __system_property_get(kPropHandExtEn, buf_he);
+    const bool mm_en = !(n_mm > 0 && buf_mm[0] == '0' && buf_mm[1] == '\0');
+    const bool he_en = !(n_he > 0 && buf_he[0] == '0' && buf_he[1] == '\0');
+    return mm_en || he_en;
 }
 
 } // namespace
@@ -465,11 +467,12 @@ FL_EXPORT XRAPI_ATTR XrResult XRAPI_CALL xrNegotiateLoaderRuntimeInterface(
 
     if (runtimeRequest && runtimeRequest->getInstanceProcAddr) {
         pico_mm_xr::set_real_gipa(runtimeRequest->getInstanceProcAddr);
-        if (multimodal_layer_enabled()) {
+        if (any_layer_feature_enabled()) {
             runtimeRequest->getInstanceProcAddr = &pico_mm_xr::mm_xrGetInstanceProcAddr;
-            FL_LOGI("xrNegotiateLoaderRuntimeInterface: XR_META_simultaneous_hands_and_controllers layer ACTIVE");
+            FL_LOGI("xrNegotiateLoaderRuntimeInterface: PicoHandEnhance OpenXR layer ACTIVE");
         } else {
-            FL_LOGI("xrNegotiateLoaderRuntimeInterface: multimodal layer disabled via %s=0", kPropMultimodalEn);
+            FL_LOGI("xrNegotiateLoaderRuntimeInterface: OpenXR layer disabled via %s=0 and %s=0",
+                    kPropMultimodalEn, kPropHandExtEn);
         }
     }
     return rc;
