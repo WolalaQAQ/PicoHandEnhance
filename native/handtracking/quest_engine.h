@@ -76,6 +76,12 @@ struct FkOutput {
     qmath::Quatf xr_rot[26] = {};
 };
 
+struct MicrogestureEvent {
+    uint64_t seq = 0;          // Monotonic per-hand event counter (0 = none yet)
+    int      mg_class = 0;     // 1..5 (qmg30::kSwipeTip..kThumbTap)
+    int64_t  timestamp_ms = 0; // CLOCK_MONOTONIC ms when detected
+};
+
 struct HandDebugStats {
     bool  tracked = false;
     int   tracked_frames = 0;
@@ -94,6 +100,8 @@ struct HandDebugStats {
     float mg_p6 = 0.0f;
     float mg_p7 = 0.0f;
     bool  pinching = false;
+    int   mg_event_cls = 0;
+    uint64_t mg_event_seq = 0;
 };
 
 struct FrameTimingStats {
@@ -234,6 +242,38 @@ public:
                                    const float mg_probs[qmg30::kNumClasses],
                                    bool thumb_idx_conf_ok);
 
+    // Discrete MGV30MG microgesture detector (classes 1..5: SwipeTip/Knuckle/Forward/Backward/ThumbTap).
+    struct MicrogestureDetectorState {
+        int      cand_cls = 0;
+        int      cand_frames = 0;
+        int      latched_cls = 0;
+        int64_t  last_fire_ms = 0;
+        uint64_t seq = 0;
+        MicrogestureEvent last_event{};
+
+        void reset_transient() {
+            cand_cls = 0;
+            cand_frames = 0;
+            latched_cls = 0;
+        }
+    };
+
+    static bool update_microgesture_state(MicrogestureDetectorState& st,
+                                          bool mg_ready,
+                                          const float mg_probs[qmg30::kNumClasses],
+                                          float local_conf,
+                                          int64_t now_mono_ms);
+
+    MicrogestureEvent latest_microgesture_event(int hand_idx) const {
+        if (hand_idx < 0 || hand_idx > 1) return {};
+        return hand_state_[hand_idx].mg_det.last_event;
+    }
+
+    const float* latest_mg_probs(int hand_idx) const {
+        if (hand_idx < 0 || hand_idx > 1) return nullptr;
+        return hand_state_[hand_idx].last_mg_probs;
+    }
+
     // PICO-exact HCI system/fist/release/ray-valid gesture state (reverse-engineered verbatim from stock
     // libHandTracking.so sub_262C68 / sub_25E25C / sub_25E7F4 / sub_25DA6C / sub_25DEA8 + release.json).
     struct PicoGestureState {
@@ -312,6 +352,8 @@ private:
         float last_finger_conf[5] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
         float last_mg_probs[qmg30::kNumClasses] = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
         PinchMachineState pinch_sm{};
+        bool finger_pinching[4] = {}; // [index, middle, ring, little] for HandState::Pinches bits 1..4
+        MicrogestureDetectorState mg_det{};
         bool mg_dirty = false;
         qmg30::Mg30HandState mg_state{};
 

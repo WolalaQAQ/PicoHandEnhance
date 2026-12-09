@@ -57,6 +57,7 @@ constexpr const char* kPropReset             = "persist.pxr.quest_hand.reset";
 constexpr const char* kPropRetry             = "persist.pxr.quest_hand.retry";
 constexpr const char* kPropDebug             = "persist.pxr.quest_hand.debug";
 constexpr const char* kPropActiveInputDevice = "pvr.active.input_device";
+constexpr const char* kPropMicrogestureState = "pxr.quest_hand.mg";
 
 enum class EngineMode : int {
     STOCK = 0,
@@ -481,6 +482,129 @@ private:
     std::vector<std::unique_ptr<RecItem>> free_list_;
     std::vector<std::unique_ptr<RecItem>> write_q_;
     std::thread writer_;
+};
+
+// Async non-blocking publisher for discrete Quest MGV30MG microgesture events -> pxr.quest_hand.mg.
+// Verified under stock SELinux Enforcing: pvrtrackingservice owns system_prop:set and all OpenXR
+// clients (untrusted_app / system_app, 64-bit & 32-bit) read system_prop lock-free via Bionic shm.
+class MgPropPublisher {
+public:
+    ~MgPropPublisher() { stop(); }
+
+    void start() {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (running_) return;
+        stop_req_ = false;
+        running_ = true;
+        thread_ = std::thread(&MgPropPublisher::loop, this);
+    }
+
+    void set_engine_active(bool engine_active) {
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            if (has_last_ && last_active_ == engine_active) {
+                return;
+            }
+            last_active_ = engine_active;
+            has_last_ = true;
+            pending_ = true;
+            if (!running_) {
+                stop_req_ = false;
+                running_ = true;
+                thread_ = std::thread(&MgPropPublisher::loop, this);
+            }
+        }
+        cv_.notify_one();
+    }
+
+    void publish_events(const MicrogestureEvent& left, const MicrogestureEvent& right) {
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            if (has_last_ &&
+                last_active_ &&
+                last_left_.seq == left.seq &&
+                last_right_.seq == right.seq) {
+                return;
+            }
+            last_active_ = true;
+            last_left_ = left;
+            last_right_ = right;
+            has_last_ = true;
+            pending_ = true;
+            if (!running_) {
+                stop_req_ = false;
+                running_ = true;
+                thread_ = std::thread(&MgPropPublisher::loop, this);
+            }
+        }
+        cv_.notify_one();
+    }
+
+    void stop() {
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            if (!running_) return;
+            last_active_ = false;
+            has_last_ = true;
+            pending_ = true;
+            stop_req_ = true;
+        }
+        cv_.notify_all();
+        if (thread_.joinable()) {
+            thread_.join();
+        }
+        std::lock_guard<std::mutex> lk(mu_);
+        running_ = false;
+    }
+
+private:
+    void loop() {
+        while (true) {
+            bool active = false;
+            MicrogestureEvent left{};
+            MicrogestureEvent right{};
+            bool do_write = false;
+            bool should_exit = false;
+            {
+                std::unique_lock<std::mutex> lk(mu_);
+                cv_.wait(lk, [&] { return stop_req_ || pending_; });
+                if (pending_) {
+                    active = last_active_;
+                    left = last_left_;
+                    right = last_right_;
+                    pending_ = false;
+                    do_write = true;
+                }
+                should_exit = stop_req_ && !pending_;
+            }
+            if (do_write) {
+                char buf[PROP_VALUE_MAX] = {};
+                std::snprintf(buf, sizeof(buf), "%d,%llu:%d:%lld,%llu:%d:%lld",
+                              active ? 1 : 0,
+                              static_cast<unsigned long long>(left.seq),
+                              left.mg_class,
+                              static_cast<long long>(left.timestamp_ms),
+                              static_cast<unsigned long long>(right.seq),
+                              right.mg_class,
+                              static_cast<long long>(right.timestamp_ms));
+                (void)__system_property_set(kPropMicrogestureState, buf);
+            }
+            if (should_exit) {
+                break;
+            }
+        }
+    }
+
+    std::mutex mu_;
+    std::condition_variable cv_;
+    bool running_ = false;
+    bool stop_req_ = false;
+    bool pending_ = false;
+    bool has_last_ = false;
+    bool last_active_ = false;
+    MicrogestureEvent last_left_{};
+    MicrogestureEvent last_right_{};
+    std::thread thread_;
 };
 
 bool write_status_file_atomic_fd(int dfd, const char* base, const std::string& content) {
@@ -998,8 +1122,13 @@ public:
         }
 
         if (q_ok) {
+            mg_pub_.start();
             worker_active_.store(true, std::memory_order_release);
             worker_ = std::thread(&QuestHandTrackingRuntime::worker_loop, this);
+        }
+        {
+            std::lock_guard<std::mutex> elk(emit_mu_);
+            mg_pub_.set_engine_active(q_ok && start_mode == EngineMode::QUEST);
         }
 
         {
@@ -1347,6 +1476,7 @@ private:
                             self->stock_min_qtime_ns_ = self->pending_stock_min_qtime_ns_;
                             self->active_mode_.store(static_cast<int>(self->pending_target_mode_),
                                                      std::memory_order_release);
+                            self->mg_pub_.set_engine_active(self->pending_target_mode_ == EngineMode::QUEST);
                             committed = true;
                             committed_mode = self->pending_target_mode_;
                         }
@@ -1376,6 +1506,7 @@ private:
                 switch_gen_.fetch_add(1, std::memory_order_acq_rel);
                 stock_min_qtime_ns_ = (target == EngineMode::STOCK) ? min_qtime_ns : 0;
                 active_mode_.store(static_cast<int>(target), std::memory_order_release);
+                mg_pub_.set_engine_active(target == EngineMode::QUEST);
                 return true;
             }
             return false;
@@ -1407,6 +1538,7 @@ private:
             worker_.join();
         }
         recorder_.stop();
+        mg_pub_.stop();
         {
             std::lock_guard<std::mutex> mlk(mailbox_mu_);
             mailbox_slot_.reset();
@@ -1660,7 +1792,8 @@ private:
 
     void emit_quest_output(uint64_t slot_gen,
                            const pico_hand_shm::HandDetectToSlamPayload& shm_payload,
-                           HandState states[2]) {
+                           HandState states[2],
+                           const MicrogestureEvent* mg_events = nullptr) {
         HandStateCallback cb_left = nullptr;
         uint64_t left_cb_gen = 0;
         {
@@ -1670,6 +1803,10 @@ private:
                 active_mode_.load(std::memory_order_acquire) != static_cast<int>(EngineMode::QUEST) ||
                 slot_gen != switch_gen_.load(std::memory_order_acquire)) {
                 return;
+            }
+
+            if (mg_events != nullptr) {
+                mg_pub_.publish_events(mg_events[0], mg_events[1]);
             }
 
             // Publish 1088-byte HandDetectToSlam payload for auto-exposure ONLY in primary hand mode.
@@ -1886,7 +2023,36 @@ private:
             }
 
             consecutive_failures = 0;
-            emit_quest_output(slot_gen, shm_payload, states);
+            const MicrogestureEvent mg_events[2] = {
+                engine_.latest_microgesture_event(0),
+                engine_.latest_microgesture_event(1),
+            };
+            emit_quest_output(slot_gen, shm_payload, states, mg_events);
+
+            for (int h = 0; h < 2; ++h) {
+                const float* mp = engine_.latest_mg_probs(h);
+                if (!mp) continue;
+                float best_mg = 0.0f;
+                int best_cls = 0;
+                for (int c = qmg30::kSwipeTip; c <= qmg30::kThumbTap; ++c) {
+                    if (mp[c] > best_mg) {
+                        best_mg = mp[c];
+                        best_cls = c;
+                    }
+                }
+                static uint64_t s_last_logged_seq[2] = {0, 0};
+                static uint64_t s_last_prob_frame[2] = {0, 0};
+                const bool new_seq = (mg_events[h].seq != s_last_logged_seq[h] && mg_events[h].seq > 0);
+                if (new_seq || (best_mg >= 0.22f && processed >= s_last_prob_frame[h] + 15)) {
+                    s_last_logged_seq[h] = mg_events[h].seq;
+                    s_last_prob_frame[h] = processed;
+                    HT_LOGI("[MG] hand=%s seq=%llu cls=%d top=c%d(%.2f) p1..5=[%.2f %.2f %.2f %.2f %.2f]",
+                            h == 0 ? "L" : "R",
+                            static_cast<unsigned long long>(mg_events[h].seq),
+                            mg_events[h].mg_class, best_cls, best_mg,
+                            mp[1], mp[2], mp[3], mp[4], mp[5]);
+                }
+            }
 
             ++processed;
             sum_ms += timing.total_ms;
@@ -1993,6 +2159,7 @@ private:
     QuestEngine engine_;
     StockEngineProxy stock_;
     QrecRecorder recorder_;
+    MgPropPublisher mg_pub_;
     std::unique_ptr<waterdrop::NamedSharedMemoryHolder> shm_holder_;
 
     std::mutex cb_mu_;

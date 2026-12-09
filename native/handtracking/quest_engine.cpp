@@ -44,6 +44,18 @@ int64_t qtimer_now_ns() {
                SteadyClock::now().time_since_epoch())
         .count();
 }
+
+int64_t monotonic_now_ms() {
+#ifndef _WIN32
+    struct timespec ts{};
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
+        return static_cast<int64_t>(ts.tv_sec) * 1000LL + static_cast<int64_t>(ts.tv_nsec) / 1000000LL;
+    }
+#endif
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
 #endif
 
 inline float sigmoidf_fast(float x) {
@@ -378,7 +390,13 @@ void QuestEngine::reset_temporal_state(bool reset_scale) {
     for (int h = 0; h < 2; ++h) {
         const float keep_scale = hand_state_[h].skel_scale;
         const int keep_samples = hand_state_[h].scale_samples;
+        const uint64_t keep_mg_seq = hand_state_[h].mg_det.seq;
+        const int64_t keep_mg_fire_ms = hand_state_[h].mg_det.last_fire_ms;
+        const MicrogestureEvent keep_mg_ev = hand_state_[h].mg_det.last_event;
         hand_state_[h] = HandTrackState{};
+        hand_state_[h].mg_det.seq = keep_mg_seq;
+        hand_state_[h].mg_det.last_fire_ms = keep_mg_fire_ms;
+        hand_state_[h].mg_det.last_event = keep_mg_ev;
         if (reset_scale) {
             hand_state_[h].skel_scale = 1.0f;
             hand_state_[h].scale_samples = 0;
@@ -486,6 +504,71 @@ void QuestEngine::update_pinch_state(PinchMachineState& st,
     } else if (st.pinching && d_pinch_norm > 0.028f) {
         st.pinching = false;
     }
+}
+
+bool QuestEngine::update_microgesture_state(MicrogestureDetectorState& st,
+                                            bool mg_ready,
+                                            const float mg_probs[qmg30::kNumClasses],
+                                            float local_conf,
+                                            int64_t now_mono_ms) {
+    static constexpr float kTriggerProb = 0.34f;
+    static constexpr float kFastPeakProb = 0.48f;
+    static constexpr float kReleaseProb = 0.22f;
+    static constexpr int   kConsecutiveFrames = 2;
+    static constexpr int64_t kCooldownMs = 200;
+
+    if (!mg_ready || mg_probs == nullptr || !std::isfinite(local_conf) || local_conf < 0.35f) {
+        st.reset_transient();
+        return false;
+    }
+
+    int top_cls = qmg30::kNoGesture;
+    float top_p = mg_probs[0];
+    if (!std::isfinite(top_p)) {
+        st.reset_transient();
+        return false;
+    }
+    for (int c = 1; c < qmg30::kNumClasses; ++c) {
+        if (!std::isfinite(mg_probs[c])) {
+            st.reset_transient();
+            return false;
+        }
+        if (mg_probs[c] > top_p) {
+            top_p = mg_probs[c];
+            top_cls = c;
+        }
+    }
+
+    if (st.latched_cls >= qmg30::kSwipeTip && st.latched_cls <= qmg30::kThumbTap) {
+        if (top_cls != st.latched_cls && mg_probs[st.latched_cls] < kReleaseProb) {
+            st.latched_cls = 0;
+        }
+    }
+
+    if (top_cls >= qmg30::kSwipeTip && top_cls <= qmg30::kThumbTap && top_p >= kTriggerProb) {
+        if (top_cls == st.cand_cls) {
+            ++st.cand_frames;
+        } else {
+            st.cand_cls = top_cls;
+            st.cand_frames = 1;
+        }
+        const bool streak_ok = (st.cand_frames >= kConsecutiveFrames) || (top_p >= kFastPeakProb);
+        const bool cooldown_ok = (st.last_fire_ms == 0) || (now_mono_ms - st.last_fire_ms >= kCooldownMs);
+        if (streak_ok && cooldown_ok && top_cls != st.latched_cls) {
+            ++st.seq;
+            st.latched_cls = top_cls;
+            st.last_fire_ms = now_mono_ms;
+            st.cand_cls = 0;
+            st.cand_frames = 0;
+            st.last_event = {st.seq, top_cls, now_mono_ms};
+            return true;
+        }
+        return false;
+    }
+
+    st.cand_cls = 0;
+    st.cand_frames = 0;
+    return false;
 }
 
 void QuestEngine::eval_pico_gestures(PicoGestureState& gs,
@@ -1413,14 +1496,20 @@ void QuestEngine::build_hand_state(int hand_idx,
         st.Status = 0;
         st.HandConfidence = pvrConfidence_LOW;
         st.ClickStrength = 0.0f;
+        st.Pinches = 0;
+        for (int i = 0; i < 5; ++i) {
+            st.PinchStrength[i] = 0.0f;
+        }
         st.AimActionReadyOpenxr = false;
         st.AimActionValueOpenxr = 0.0f;
         for (int f = 0; f < 4; ++f) {
             st.PinchActionReadyOpenxr[f] = false;
             st.PinchActionValueOpenxr[f] = 0.0f;
+            hand_state_[hand_idx].finger_pinching[f] = false;
         }
         hand_state_[hand_idx].pinching = false;
         hand_state_[hand_idx].pinch_sm = PinchMachineState{};
+        hand_state_[hand_idx].mg_det.reset_transient();
         hand_state_[hand_idx].gesture_state = PicoGestureState{};
         return;
     }
@@ -1565,16 +1654,39 @@ void QuestEngine::build_hand_state(int hand_idx,
     st.AimActionValueOpenxr = gs.ray_valid ? click_strength : 0.0f;
 
     // 4 OpenXR pinch poses/values: [index, middle, ring, little].
+    // Also populate HandState::Pinches (bits 1..4) and HandState::PinchStrength[1..4],
+    // which libpxrinputmanager.so::VirtualHand::GetHandTrackingAimStateDataWithParam
+    // maps directly into XrHandTrackingAimStateFB for XR_FB_hand_tracking_aim.
     // Intentionally shares the shoulder-ray orientation aim_q so pinch-click rays stay aligned with aim.
     const qmath::Vec3f tips[4] = {index_tip, middle_tip, ring_tip, pinky_tip};
+    st.PinchStrength[0] = 0.0f;
+    int16_t pinches_mask = 0;
+    hand_state_[hand_idx].finger_pinching[0] = pinching;
     for (int f = 0; f < 4; ++f) {
         const float df_norm = qmath::norm(thumb_tip - tips[f]) / sc;
         const bool fin = std::isfinite(df_norm);
         st.PinchActionReadyOpenxr[f] = fin;
-        st.PinchActionValueOpenxr[f] =
+        const float strength =
             !fin ? 0.0f : ((f == 0) ? click_strength : std::clamp((0.045f - df_norm) / 0.030f, 0.0f, 1.0f));
+        st.PinchActionValueOpenxr[f] = strength;
+        st.PinchStrength[1 + f] = strength;
         st.PinchPoseOpenxr[f] = make_posef(aim_q, (thumb_tip + tips[f]) * 0.5f);
+
+        if (f > 0) {
+            const bool f_conf_ok = (hand_state_[hand_idx].last_finger_conf[0] >= 0.25f) &&
+                                   (hand_state_[hand_idx].last_finger_conf[1 + f] >= 0.25f);
+            bool& fp = hand_state_[hand_idx].finger_pinching[f];
+            if (!fp && fin && f_conf_ok && df_norm < 0.020f) {
+                fp = true;
+            } else if (fp && (!fin || df_norm > 0.032f)) {
+                fp = false;
+            }
+        }
+        if (hand_state_[hand_idx].finger_pinching[f]) {
+            pinches_mask |= static_cast<int16_t>(1 << (1 + f));
+        }
     }
+    st.Pinches = pinches_mask;
 
     // Poke / Grip / GripSurface poses.
     st.PokePoseOpenxr = st.BonePose[XR_HAND_JOINT_INDEX_TIP_EXT].pose;
@@ -2300,11 +2412,19 @@ bool QuestEngine::process_frame(const uint8_t* const imgs[4],
                     if (stepped) {
                         hand_state_[h].mg_dirty = true;
                         timing.mg30_steps++;
+                        const bool mg_warm = (hand_state_[h].mg_state.frames_seen >= 4);
+                        update_microgesture_state(hand_state_[h].mg_det,
+                                                  mg_warm,
+                                                  hand_state_[h].last_mg_probs,
+                                                  hand_state_[h].last_local_conf,
+                                                  monotonic_now_ms());
                     } else {
                         clear_mg_probs(h);
+                        hand_state_[h].mg_det.reset_transient();
                     }
                 } else {
                     clear_mg_probs(h);
+                    hand_state_[h].mg_det.reset_transient();
                 }
 
                 // Scale estimation strictly gated on sharp, slow, high-confidence stereo frames.
@@ -2363,6 +2483,8 @@ bool QuestEngine::process_frame(const uint8_t* const imgs[4],
                 hand_state_[h].tracked_frames = 0;
                 hand_state_[h].missed_frames++;
                 hand_state_[h].pinch_sm = PinchMachineState{};
+                for (int f = 0; f < 4; ++f) hand_state_[h].finger_pinching[f] = false;
+                hand_state_[h].mg_det.reset_transient();
                 hand_state_[h].reset_filters();
                 if (hand_state_[h].mg_dirty) {
                     hand_state_[h].mg_state.reset(mg30_weights_);
@@ -2500,6 +2622,8 @@ bool QuestEngine::process_frame(const uint8_t* const imgs[4],
                 }
                 d.mg_p6 = hand_state_[h].last_mg_probs[qmg30::kPinchStart];
                 d.mg_p7 = hand_state_[h].last_mg_probs[qmg30::kPinchEnd];
+                d.mg_event_cls = hand_state_[h].mg_det.last_event.mg_class;
+                d.mg_event_seq = hand_state_[h].mg_det.last_event.seq;
             }
 
             if (out_shm) {
