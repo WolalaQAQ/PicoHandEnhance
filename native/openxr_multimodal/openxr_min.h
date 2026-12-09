@@ -112,6 +112,8 @@ constexpr XrStructureType XR_TYPE_HAND_JOINTS_LOCATE_INFO_EXT                   
 constexpr XrStructureType XR_TYPE_HAND_JOINT_LOCATIONS_EXT                           = 1000051003;
 constexpr XrStructureType XR_TYPE_HAND_JOINT_VELOCITIES_EXT                          = 1000051004;
 constexpr XrStructureType XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR                       = 1000089000;
+constexpr XrStructureType XR_TYPE_HAND_TRACKING_MESH_FB                              = 1000110001;
+constexpr XrStructureType XR_TYPE_HAND_TRACKING_SCALE_FB                             = 1000110003;
 constexpr XrStructureType XR_TYPE_HAND_TRACKING_AIM_STATE_FB                         = 1000111001;
 constexpr XrStructureType XR_TYPE_HAND_TRACKING_DATA_SOURCE_INFO_EXT                 = 1000428000;
 constexpr XrStructureType XR_TYPE_HAND_TRACKING_DATA_SOURCE_STATE_EXT                = 1000428001;
@@ -119,6 +121,8 @@ constexpr XrStructureType XR_TYPE_HAND_TRACKING_DATA_SOURCE_STATE_EXT           
 // Standard hand extensions (exact Khronos OpenXR names & spec versions)
 constexpr const char* XR_EXT_HAND_TRACKING_EXTENSION_NAME                    = "XR_EXT_hand_tracking";
 constexpr const char* XR_EXT_HAND_INTERACTION_EXTENSION_NAME                 = "XR_EXT_hand_interaction";
+constexpr const char* XR_FB_HAND_TRACKING_MESH_EXTENSION_NAME                = "XR_FB_hand_tracking_mesh";
+constexpr uint32_t    XR_FB_hand_tracking_mesh_SPEC_VERSION                  = 3;
 constexpr const char* XR_FB_HAND_TRACKING_AIM_EXTENSION_NAME                 = "XR_FB_hand_tracking_aim";
 constexpr uint32_t    XR_FB_hand_tracking_aim_SPEC_VERSION                   = 2;
 constexpr const char* XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME        = "XR_EXT_hand_tracking_data_source";
@@ -158,15 +162,17 @@ constexpr int32_t XR_HAND_LEFT_EXT  = 1;
 constexpr int32_t XR_HAND_RIGHT_EXT = 2;
 
 // XrHandJointEXT indices
-constexpr uint32_t XR_HAND_JOINT_PALM_EXT            = 0;
-constexpr uint32_t XR_HAND_JOINT_WRIST_EXT           = 1;
-constexpr uint32_t XR_HAND_JOINT_THUMB_TIP_EXT       = 5;
-constexpr uint32_t XR_HAND_JOINT_INDEX_TIP_EXT       = 10;
-constexpr uint32_t XR_HAND_JOINT_MIDDLE_PROXIMAL_EXT = 12;
-constexpr uint32_t XR_HAND_JOINT_MIDDLE_TIP_EXT      = 15;
-constexpr uint32_t XR_HAND_JOINT_RING_TIP_EXT        = 20;
-constexpr uint32_t XR_HAND_JOINT_LITTLE_TIP_EXT      = 25;
-constexpr uint32_t XR_HAND_JOINT_COUNT_EXT           = 26;
+typedef int32_t XrHandJointEXT;
+constexpr uint32_t       XR_HAND_JOINT_PALM_EXT            = 0;
+constexpr uint32_t       XR_HAND_JOINT_WRIST_EXT           = 1;
+constexpr uint32_t       XR_HAND_JOINT_THUMB_TIP_EXT       = 5;
+constexpr uint32_t       XR_HAND_JOINT_INDEX_TIP_EXT       = 10;
+constexpr uint32_t       XR_HAND_JOINT_MIDDLE_PROXIMAL_EXT = 12;
+constexpr uint32_t       XR_HAND_JOINT_MIDDLE_TIP_EXT      = 15;
+constexpr uint32_t       XR_HAND_JOINT_RING_TIP_EXT        = 20;
+constexpr uint32_t       XR_HAND_JOINT_LITTLE_TIP_EXT      = 25;
+constexpr uint32_t       XR_HAND_JOINT_COUNT_EXT           = 26;
+constexpr XrHandJointEXT XR_HAND_JOINT_MAX_ENUM_EXT        = 0x7FFFFFFF;
 
 // XrHandTrackingAimFlagsFB (XR_FB_hand_tracking_aim)
 constexpr XrFlags64 XR_HAND_TRACKING_AIM_COMPUTED_BIT_FB        = 0x00000001ULL;
@@ -210,16 +216,41 @@ typedef struct XrQuaternionf {
     float w;
 } XrQuaternionf;
 
+typedef struct XrVector2f {
+    float x;
+    float y;
+} XrVector2f;
+
 typedef struct XrVector3f {
     float x;
     float y;
     float z;
 } XrVector3f;
 
+typedef struct XrVector4f {
+    float x;
+    float y;
+    float z;
+    float w;
+} XrVector4f;
+
+typedef struct XrVector4sFB {
+    int16_t x;
+    int16_t y;
+    int16_t z;
+    int16_t w;
+} XrVector4sFB;
+
+static_assert(sizeof(XrVector2f) == 8, "XrVector2f must be 8 bytes");
+static_assert(sizeof(XrVector3f) == 12, "XrVector3f must be 12 bytes");
+static_assert(sizeof(XrVector4f) == 16, "XrVector4f must be 16 bytes");
+static_assert(sizeof(XrVector4sFB) == 8, "XrVector4sFB must be 8 bytes");
+
 typedef struct XrPosef {
     XrQuaternionf orientation;
     XrVector3f    position;
 } XrPosef;
+static_assert(sizeof(XrPosef) == 28, "XrPosef must be 28 bytes");
 
 typedef struct XrExtensionProperties {
     XrStructureType type;
@@ -318,6 +349,35 @@ typedef struct XrHandJointLocationsEXT {
     uint32_t                jointCount;
     XrHandJointLocationEXT* jointLocations;
 } XrHandJointLocationsEXT;
+
+typedef struct XrHandTrackingMeshFB {
+    XrStructureType type;
+    void*           next;
+    uint32_t        jointCapacityInput;
+    uint32_t        jointCountOutput;
+    XrPosef*        jointBindPoses;
+    float*          jointRadii;
+    XrHandJointEXT* jointParents;
+    uint32_t        vertexCapacityInput;
+    uint32_t        vertexCountOutput;
+    XrVector3f*     vertexPositions;
+    XrVector3f*     vertexNormals;
+    XrVector2f*     vertexUVs;
+    XrVector4sFB*   vertexBlendIndices;
+    XrVector4f*     vertexBlendWeights;
+    uint32_t        indexCapacityInput;
+    uint32_t        indexCountOutput;
+    int16_t*        indices;
+} XrHandTrackingMeshFB;
+
+typedef struct XrHandTrackingScaleFB {
+    XrStructureType type;
+    void*           next;
+    float           sensorOutput;
+    float           currentOutput;
+    XrBool32        overrideHandScale;
+    float           overrideValueInput;
+} XrHandTrackingScaleFB;
 
 typedef struct XrHandTrackingAimStateFB {
     XrStructureType type;
@@ -531,6 +591,7 @@ typedef XrResult (XRAPI_PTR *PFN_xrLocateSpace)(XrSpace space, XrSpace baseSpace
 typedef XrResult (XRAPI_PTR *PFN_xrCreateHandTrackerEXT)(XrSession session, const XrHandTrackerCreateInfoEXT* createInfo, XrHandTrackerEXT* handTracker);
 typedef XrResult (XRAPI_PTR *PFN_xrDestroyHandTrackerEXT)(XrHandTrackerEXT handTracker);
 typedef XrResult (XRAPI_PTR *PFN_xrLocateHandJointsEXT)(XrHandTrackerEXT handTracker, const XrHandJointsLocateInfoEXT* locateInfo, XrHandJointLocationsEXT* locations);
+typedef XrResult (XRAPI_PTR *PFN_xrGetHandMeshFB)(XrHandTrackerEXT handTracker, XrHandTrackingMeshFB* mesh);
 
 // PICO internal runtime functions
 typedef XrResult (XRAPI_PTR *PFN_xrMarkApiClass)(uint64_t mask);

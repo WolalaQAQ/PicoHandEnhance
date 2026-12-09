@@ -631,6 +631,7 @@ def run_host_mm_test(build_dir: Path) -> None:
             "-Wextra",
             "-Werror",
             f"-I{mm_dir}",
+            str(mm_dir / "xrshell_hand_mesh.cpp"),
             str(mm_dir / "mm_layer.cpp"),
             str(mm_dir / "mm_layer_test.cpp"),
             "-o",
@@ -834,7 +835,11 @@ def main() -> int:
 
     fl64 = mm_out64 / "libopenxr_forwardloader.so"
     fl32 = mm_out32 / "libopenxr_forwardloader.so"
-    mm_srcs = [str(mm_dir / "mm_layer.cpp"), str(mm_dir / "openxr_forwardloader_mm.cpp")]
+    mm_srcs = [
+        str(mm_dir / "xrshell_hand_mesh.cpp"),
+        str(mm_dir / "mm_layer.cpp"),
+        str(mm_dir / "openxr_forwardloader_mm.cpp"),
+    ]
     mm_common = [
         "-std=c++17",
         "-O2",
@@ -859,6 +864,7 @@ def main() -> int:
                 "-o",
                 str(out_so),
                 "-llog",
+                "-lz",
                 "-lm",
                 "-Wl,--exclude-libs,ALL",
                 f"-Wl,--version-script={mm_dir / 'exports.map'}",
@@ -873,7 +879,7 @@ def main() -> int:
             elf_class=cls,
             elf_machine=mach,
             soname="libopenxr_forwardloader.so",
-            allowed_needed={"liblog.so", "libm.so", "libc.so", "libdl.so"},
+            allowed_needed={"liblog.so", "libz.so", "libm.so", "libc.so", "libdl.so"},
             required_exports=["vm", "JNI_OnLoad", "xrInitializeLoaderKHR", "xrNegotiateLoaderRuntimeInterface"],
         )
 
@@ -889,11 +895,13 @@ def main() -> int:
             "-pie",
             "-static-libstdc++",
             f"-I{mm_dir}",
+            str(mm_dir / "xrshell_hand_mesh.cpp"),
             str(mm_dir / "mm_layer.cpp"),
             str(mm_dir / "mm_layer_test.cpp"),
             "-o",
             str(build_dir / "openxr_multimodal" / "mm_layer_test"),
             "-llog",
+            "-lz",
             "-lm",
         ]
     )

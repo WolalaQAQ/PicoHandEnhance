@@ -1,4 +1,5 @@
 #include "mm_layer.h"
+#include "xrshell_hand_mesh.h"
 
 #include <algorithm>
 #include <array>
@@ -90,6 +91,8 @@ struct InstanceState {
 
     bool       fb_aim_enabled = false;
     bool       native_fb_aim_passthrough = false;
+    bool       fb_mesh_enabled = false;
+    bool       native_fb_mesh_passthrough = false;
     bool       data_source_enabled = false;
     bool       native_data_source_passthrough = false;
     bool       microgestures_enabled = false;
@@ -123,6 +126,7 @@ struct InstanceState {
     PFN_xrCreateHandTrackerEXT                                 pfn_create_hand_tracker = nullptr;
     PFN_xrDestroyHandTrackerEXT                                pfn_destroy_hand_tracker = nullptr;
     PFN_xrLocateHandJointsEXT                                  pfn_locate_hand_joints = nullptr;
+    PFN_xrGetHandMeshFB                                        pfn_native_get_hand_mesh = nullptr;
     PFN_xrSetAppHandTrackingEnabledPico                        pfn_set_app_ht = nullptr;
     PFN_xrGetActiveInputDeviceTypePico                         pfn_get_active_input = nullptr;
     PFN_xrResumeSimultaneousHandsAndControllersTrackingMETA    pfn_native_resume_mm = nullptr;
@@ -259,6 +263,20 @@ bool is_hand_ext_enabled() {
         }
     }
     return read_sysprop(kPropHandExtEn) != "0";
+}
+
+std::string get_mesh_apk_path() {
+    {
+        std::lock_guard<std::mutex> lk(G().mu);
+        if (G().test_cfg.active && G().test_cfg.mesh_apk_override_active) {
+            return G().test_cfg.mesh_apk_path_override;
+        }
+    }
+    return kDefaultXrshellApkPath;
+}
+
+bool is_hand_mesh_available() {
+    return is_cached_hand_mesh_available(get_mesh_apk_path());
 }
 
 int64_t monotonic_now_ms() {
@@ -541,6 +559,7 @@ struct RuntimeExtCaps {
     bool has_ext_hand_interaction = false;
     bool has_native_meta_mm = false;
     bool has_native_fb_aim = false;
+    bool has_native_fb_mesh = false;
     bool has_native_data_source = false;
     bool has_native_microgestures = false;
 };
@@ -573,6 +592,8 @@ RuntimeExtCaps query_runtime_ext_caps(PFN_xrGetInstanceProcAddr gipa) {
             caps.has_native_meta_mm = true;
         } else if (std::strcmp(ep.extensionName, XR_FB_HAND_TRACKING_AIM_EXTENSION_NAME) == 0) {
             caps.has_native_fb_aim = true;
+        } else if (std::strcmp(ep.extensionName, XR_FB_HAND_TRACKING_MESH_EXTENSION_NAME) == 0) {
+            caps.has_native_fb_mesh = true;
         } else if (std::strcmp(ep.extensionName, XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME) == 0) {
             caps.has_native_data_source = true;
         } else if (std::strcmp(ep.extensionName, XR_META_HAND_TRACKING_MICROGESTURES_EXTENSION_NAME) == 0) {
@@ -874,6 +895,7 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrEnumerateInstanceExtensionProperties(
     bool has_ext_hi = false;
     bool has_native_mm = false;
     bool has_native_aim = false;
+    bool has_native_mesh = false;
     bool has_native_ds = false;
     bool has_native_mg = false;
     for (const auto& ep : base_props) {
@@ -885,6 +907,8 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrEnumerateInstanceExtensionProperties(
             has_native_mm = true;
         } else if (std::strcmp(ep.extensionName, XR_FB_HAND_TRACKING_AIM_EXTENSION_NAME) == 0) {
             has_native_aim = true;
+        } else if (std::strcmp(ep.extensionName, XR_FB_HAND_TRACKING_MESH_EXTENSION_NAME) == 0) {
+            has_native_mesh = true;
         } else if (std::strcmp(ep.extensionName, XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME) == 0) {
             has_native_ds = true;
         } else if (std::strcmp(ep.extensionName, XR_META_HAND_TRACKING_MICROGESTURES_EXTENSION_NAME) == 0) {
@@ -904,6 +928,9 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrEnumerateInstanceExtensionProperties(
     if (is_hand_ext_enabled()) {
         if (has_ext_ht && !has_native_aim) {
             extras.push_back({XR_FB_HAND_TRACKING_AIM_EXTENSION_NAME, XR_FB_hand_tracking_aim_SPEC_VERSION});
+        }
+        if (has_ext_ht && !has_native_mesh && is_hand_mesh_available()) {
+            extras.push_back({XR_FB_HAND_TRACKING_MESH_EXTENSION_NAME, XR_FB_hand_tracking_mesh_SPEC_VERSION});
         }
         if (has_ext_ht && !has_native_ds) {
             extras.push_back({XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME,
@@ -969,6 +996,7 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrCreateInstance(
 
     bool wants_multimodal = false;
     bool wants_fb_aim = false;
+    bool wants_fb_mesh = false;
     bool wants_data_source = false;
     bool wants_microgestures = false;
     bool req_ext_ht = false;
@@ -987,6 +1015,8 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrCreateInstance(
                 wants_multimodal = true;
             } else if (std::strcmp(ext, XR_FB_HAND_TRACKING_AIM_EXTENSION_NAME) == 0) {
                 wants_fb_aim = true;
+            } else if (std::strcmp(ext, XR_FB_HAND_TRACKING_MESH_EXTENSION_NAME) == 0) {
+                wants_fb_mesh = true;
             } else if (std::strcmp(ext, XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME) == 0) {
                 wants_data_source = true;
             } else if (std::strcmp(ext, XR_META_HAND_TRACKING_MICROGESTURES_EXTENSION_NAME) == 0) {
@@ -999,11 +1029,13 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrCreateInstance(
 
     const bool native_meta = wants_multimodal && caps.has_native_meta_mm;
     const bool native_fb_aim = wants_fb_aim && caps.has_native_fb_aim;
+    const bool native_fb_mesh = wants_fb_mesh && caps.has_native_fb_mesh;
     const bool native_data_source = wants_data_source && caps.has_native_data_source;
     const bool native_microgestures = wants_microgestures && caps.has_native_microgestures;
 
     const bool synth_mm = wants_multimodal && !native_meta;
     const bool synth_fb_aim = wants_fb_aim && !native_fb_aim;
+    const bool synth_fb_mesh = wants_fb_mesh && !native_fb_mesh;
     const bool synth_data_source = wants_data_source && !native_data_source;
     const bool synth_microgestures = wants_microgestures && !native_microgestures;
 
@@ -1012,6 +1044,12 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrCreateInstance(
     }
     if (synth_fb_aim) {
         if (!he_cfg_en || !caps.has_ext_hand_tracking) return XR_ERROR_EXTENSION_NOT_PRESENT;
+        if (!req_ext_ht) return XR_ERROR_EXTENSION_DEPENDENCY_NOT_ENABLED;
+    }
+    if (synth_fb_mesh) {
+        if (!he_cfg_en || !caps.has_ext_hand_tracking || !is_hand_mesh_available()) {
+            return XR_ERROR_EXTENSION_NOT_PRESENT;
+        }
         if (!req_ext_ht) return XR_ERROR_EXTENSION_DEPENDENCY_NOT_ENABLED;
     }
     if (synth_data_source) {
@@ -1023,7 +1061,7 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrCreateInstance(
         if (!req_ext_hi) return XR_ERROR_EXTENSION_DEPENDENCY_NOT_ENABLED;
     }
 
-    const bool need_filter = synth_mm || synth_fb_aim || synth_data_source || synth_microgestures;
+    const bool need_filter = synth_mm || synth_fb_aim || synth_fb_mesh || synth_data_source || synth_microgestures;
     XrResult res = XR_ERROR_RUNTIME_FAILURE;
     if (need_filter) {
         std::vector<const char*> filtered_exts;
@@ -1036,6 +1074,9 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrCreateInstance(
                     continue;
                 }
                 if (synth_fb_aim && std::strcmp(ext, XR_FB_HAND_TRACKING_AIM_EXTENSION_NAME) == 0) {
+                    continue;
+                }
+                if (synth_fb_mesh && std::strcmp(ext, XR_FB_HAND_TRACKING_MESH_EXTENSION_NAME) == 0) {
                     continue;
                 }
                 if (synth_data_source && std::strcmp(ext, XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME) == 0) {
@@ -1083,6 +1124,8 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrCreateInstance(
     st.app_requested_pico_ctrl_ext     = has_pico_ctrl_ext;
     st.fb_aim_enabled                  = wants_fb_aim;
     st.native_fb_aim_passthrough       = native_fb_aim;
+    st.fb_mesh_enabled                 = wants_fb_mesh;
+    st.native_fb_mesh_passthrough      = native_fb_mesh;
     st.data_source_enabled             = wants_data_source;
     st.native_data_source_passthrough  = native_data_source;
     st.microgestures_enabled           = wants_microgestures;
@@ -1113,11 +1156,15 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrCreateInstance(
     st.pfn_create_hand_tracker         = resolve_fn<PFN_xrCreateHandTrackerEXT>(gipa, *instance, "xrCreateHandTrackerEXT");
     st.pfn_destroy_hand_tracker        = resolve_fn<PFN_xrDestroyHandTrackerEXT>(gipa, *instance, "xrDestroyHandTrackerEXT");
     st.pfn_locate_hand_joints          = resolve_fn<PFN_xrLocateHandJointsEXT>(gipa, *instance, "xrLocateHandJointsEXT");
+    if (native_fb_mesh) {
+        st.pfn_native_get_hand_mesh    = resolve_fn<PFN_xrGetHandMeshFB>(gipa, *instance, "xrGetHandMeshFB");
+    }
 
-    if (synth_fb_aim || synth_data_source || synth_microgestures) {
-        MM_LOGI("xrCreateInstance: hand extensions ENABLED (instance=0x%llx, fb_aim=%d, data_source=%d, microgestures=%d)",
+    if (synth_fb_aim || synth_fb_mesh || synth_data_source || synth_microgestures) {
+        MM_LOGI("xrCreateInstance: hand extensions ENABLED (instance=0x%llx, fb_aim=%d, fb_mesh=%d, data_source=%d, microgestures=%d)",
                 static_cast<unsigned long long>(*instance),
                 synth_fb_aim ? 1 : 0,
+                synth_fb_mesh ? 1 : 0,
                 synth_data_source ? 1 : 0,
                 synth_microgestures ? 1 : 0);
     }
@@ -2848,6 +2895,7 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrLocateHandJointsEXT(
     bool sim_resumed = false;
     bool native_passthrough = false;
     bool fb_aim_synth = false;
+    bool fb_mesh_synth = false;
     bool ds_synth = false;
     bool ht_has_ds_info = false;
     bool prev_suppressed = false;
@@ -2870,6 +2918,7 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrLocateHandJointsEXT(
                 pfn_set_app_ht = iit->second.pfn_set_app_ht;
                 native_passthrough = iit->second.native_meta_passthrough;
                 fb_aim_synth = iit->second.fb_aim_enabled && !iit->second.native_fb_aim_passthrough;
+                fb_mesh_synth = iit->second.fb_mesh_enabled && !iit->second.native_fb_mesh_passthrough;
                 ds_synth = iit->second.data_source_enabled && !iit->second.native_data_source_passthrough;
             }
             auto sit = G().sessions.find(session);
@@ -2900,29 +2949,38 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrLocateHandJointsEXT(
         return XR_ERROR_HANDLE_INVALID;
     }
 
-    // Temporarily unlink XR_EXT_hand_tracking_data_source output structs so libpxrruntime.so never
-    // sees unknown structure types in locations->next. Note: XrHandTrackingAimStateFB is intentionally
-    // KEPT linked because libpxrruntime.so natively populates aimPose in baseSpace + status + pinchStrength!
+    // Temporarily unlink synthesized extension output structs (XR_EXT_hand_tracking_data_source,
+    // XR_FB_hand_tracking_mesh scale) so libpxrruntime.so never sees unknown structure types in
+    // locations->next. Note: XrHandTrackingAimStateFB is intentionally KEPT linked because
+    // libpxrruntime.so natively populates aimPose in baseSpace + status + pinchStrength!
     struct SavedOutNode {
         XrBaseOutStructure* prev;
         XrBaseOutStructure* node;
     };
-    std::vector<SavedOutNode> unlinked_ds;
-    if (ds_synth && locations) {
+    std::vector<SavedOutNode> unlinked_nodes;
+    std::vector<XrHandTrackingDataSourceStateEXT*> ds_nodes;
+    std::vector<XrHandTrackingScaleFB*> scale_nodes;
+    if ((ds_synth || fb_mesh_synth) && locations) {
         XrBaseOutStructure* prev = reinterpret_cast<XrBaseOutStructure*>(locations);
         XrBaseOutStructure* cur = prev->next;
         while (cur != nullptr) {
-            if (cur->type == XR_TYPE_HAND_TRACKING_DATA_SOURCE_STATE_EXT) {
+            if (ds_synth && cur->type == XR_TYPE_HAND_TRACKING_DATA_SOURCE_STATE_EXT) {
                 if (!ht_has_ds_info) {
                     // XR_EXT_hand_tracking_data_source spec: tracker MUST have been created with
                     // XrHandTrackingDataSourceInfoEXT before querying XrHandTrackingDataSourceStateEXT.
-                    for (auto it = unlinked_ds.rbegin(); it != unlinked_ds.rend(); ++it) {
+                    for (auto it = unlinked_nodes.rbegin(); it != unlinked_nodes.rend(); ++it) {
                         it->node->next = it->prev->next;
                         it->prev->next = it->node;
                     }
                     return XR_ERROR_VALIDATION_FAILURE;
                 }
-                unlinked_ds.push_back({prev, cur});
+                unlinked_nodes.push_back({prev, cur});
+                ds_nodes.push_back(reinterpret_cast<XrHandTrackingDataSourceStateEXT*>(cur));
+                prev->next = cur->next;
+                cur = cur->next;
+            } else if (fb_mesh_synth && cur->type == XR_TYPE_HAND_TRACKING_SCALE_FB) {
+                unlinked_nodes.push_back({prev, cur});
+                scale_nodes.push_back(reinterpret_cast<XrHandTrackingScaleFB*>(cur));
                 prev->next = cur->next;
                 cur = cur->next;
             } else {
@@ -2935,7 +2993,7 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrLocateHandJointsEXT(
     const XrResult res = pfn_locate_ht(handTracker, locateInfo, locations);
 
     // Always restore caller's next chain in reverse order before returning.
-    for (auto it = unlinked_ds.rbegin(); it != unlinked_ds.rend(); ++it) {
+    for (auto it = unlinked_nodes.rbegin(); it != unlinked_nodes.rend(); ++it) {
         it->node->next = it->prev->next;
         it->prev->next = it->node;
     }
@@ -3101,7 +3159,7 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrLocateHandJointsEXT(
     //    Per spec, isActive reflects whether the optical UNOBSTRUCTED data source device is active
     //    (even when a hand temporarily leaves camera FOV), while dropping to XR_FALSE when the
     //    hand is suppressed by a held controller or controller-only mode is active without simultaneous HT.
-    if (ds_synth && !unlinked_ds.empty()) {
+    if (ds_synth && !ds_nodes.empty()) {
         bool ds_active = false;
         if (locations->isActive == XR_TRUE) {
             ds_active = true;
@@ -3119,10 +3177,23 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrLocateHandJointsEXT(
                 ds_active = read_mg_snapshot().engine_active;
             }
         }
-        for (const auto& saved : unlinked_ds) {
-            auto* ds = reinterpret_cast<XrHandTrackingDataSourceStateEXT*>(saved.node);
+        for (XrHandTrackingDataSourceStateEXT* ds : ds_nodes) {
             ds->isActive = ds_active ? XR_TRUE : XR_FALSE;
             ds->dataSource = XR_HAND_TRACKING_DATA_SOURCE_UNOBSTRUCTED_EXT;
+        }
+    }
+
+    // 2b. Populate XR_FB_hand_tracking_mesh scale output state (XrHandTrackingScaleFB).
+    if (fb_mesh_synth && !scale_nodes.empty()) {
+        for (XrHandTrackingScaleFB* sc : scale_nodes) {
+            sc->sensorOutput = 1.0f;
+            if (sc->overrideHandScale != XR_FALSE &&
+                std::isfinite(sc->overrideValueInput) &&
+                sc->overrideValueInput > 0.0f) {
+                sc->currentOutput = sc->overrideValueInput;
+            } else {
+                sc->currentOutput = 1.0f;
+            }
         }
     }
 
@@ -3269,6 +3340,102 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrLocateHandJointsEXT(
         }
     }
     return res;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL mm_xrGetHandMeshFB(
+    XrHandTrackerEXT      handTracker,
+    XrHandTrackingMeshFB* mesh) {
+    if (!mesh || mesh->type != XR_TYPE_HAND_TRACKING_MESH_FB) {
+        return XR_ERROR_VALIDATION_FAILURE;
+    }
+
+    int side = -1;
+    bool fb_mesh_enabled = false;
+    bool native_pt = false;
+    PFN_xrGetHandMeshFB pfn_native = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(G().mu);
+        auto hit = G().hand_trackers.find(handTracker);
+        if (hit == G().hand_trackers.end() || hit->second.retiring) {
+            return XR_ERROR_HANDLE_INVALID;
+        }
+        side = hit->second.side;
+        auto iit = G().instances.find(hit->second.instance);
+        if (iit == G().instances.end()) {
+            return XR_ERROR_HANDLE_INVALID;
+        }
+        fb_mesh_enabled = iit->second.fb_mesh_enabled;
+        native_pt = iit->second.native_fb_mesh_passthrough;
+        pfn_native = iit->second.pfn_native_get_hand_mesh;
+    }
+
+    if (!fb_mesh_enabled) {
+        return XR_ERROR_FUNCTION_UNSUPPORTED;
+    }
+    if (native_pt) {
+        if (!pfn_native) return XR_ERROR_FUNCTION_UNSUPPORTED;
+        return pfn_native(handTracker, mesh);
+    }
+    if (side != 0 && side != 1) {
+        return XR_ERROR_HANDLE_INVALID;
+    }
+
+    const std::shared_ptr<const HandMeshSet> set = get_cached_hand_mesh_set(get_mesh_apk_path());
+    if (!set || !set->loaded || !set->hand[side].valid()) {
+        return XR_ERROR_RUNTIME_FAILURE;
+    }
+    const HandMeshData& hm = set->hand[side];
+
+    const uint32_t jc = static_cast<uint32_t>(hm.joint_bind_poses.size());
+    const uint32_t vc = static_cast<uint32_t>(hm.vertex_positions.size());
+    const uint32_t ic = static_cast<uint32_t>(hm.indices.size());
+
+    mesh->jointCountOutput = jc;
+    mesh->vertexCountOutput = vc;
+    mesh->indexCountOutput = ic;
+
+    // Validate all three two-call groups atomically before copying any data.
+    if (mesh->jointCapacityInput != 0) {
+        if (mesh->jointCapacityInput < jc) return XR_ERROR_SIZE_INSUFFICIENT;
+        if (!mesh->jointBindPoses || !mesh->jointRadii || !mesh->jointParents) {
+            return XR_ERROR_VALIDATION_FAILURE;
+        }
+    }
+    if (mesh->vertexCapacityInput != 0) {
+        if (mesh->vertexCapacityInput < vc) return XR_ERROR_SIZE_INSUFFICIENT;
+        if (!mesh->vertexPositions || !mesh->vertexNormals || !mesh->vertexUVs ||
+            !mesh->vertexBlendIndices || !mesh->vertexBlendWeights) {
+            return XR_ERROR_VALIDATION_FAILURE;
+        }
+    }
+    if (mesh->indexCapacityInput != 0) {
+        if (mesh->indexCapacityInput < ic) return XR_ERROR_SIZE_INSUFFICIENT;
+        if (!mesh->indices) {
+            return XR_ERROR_VALIDATION_FAILURE;
+        }
+    }
+
+    if (mesh->jointCapacityInput != 0) {
+        std::memcpy(mesh->jointBindPoses, hm.joint_bind_poses.data(), jc * sizeof(XrPosef));
+        std::memcpy(mesh->jointRadii, hm.joint_radii.data(), jc * sizeof(float));
+        std::memcpy(mesh->jointParents, hm.joint_parents.data(), jc * sizeof(XrHandJointEXT));
+    }
+    if (mesh->vertexCapacityInput != 0) {
+        std::memcpy(mesh->vertexPositions, hm.vertex_positions.data(), vc * sizeof(XrVector3f));
+        std::memcpy(mesh->vertexNormals, hm.vertex_normals.data(), vc * sizeof(XrVector3f));
+        std::memcpy(mesh->vertexUVs, hm.vertex_uvs.data(), vc * sizeof(XrVector2f));
+        std::memcpy(mesh->vertexBlendIndices, hm.vertex_blend_indices.data(), vc * sizeof(XrVector4sFB));
+        std::memcpy(mesh->vertexBlendWeights, hm.vertex_blend_weights.data(), vc * sizeof(XrVector4f));
+    }
+    if (mesh->indexCapacityInput != 0) {
+        std::memcpy(mesh->indices, hm.indices.data(), ic * sizeof(int16_t));
+    }
+
+    MM_LOGI("xrGetHandMeshFB: side=%s cap=%u/%u/%u out=%u/%u/%u -> OK",
+            side == 0 ? "L" : "R",
+            mesh->jointCapacityInput, mesh->vertexCapacityInput, mesh->indexCapacityInput,
+            jc, vc, ic);
+    return XR_SUCCESS;
 }
 
 XRAPI_ATTR XrResult XRAPI_CALL mm_xrResumeSimultaneousHandsAndControllersTrackingMETA(
@@ -3437,11 +3604,13 @@ void reset_layer_state_for_test() {
     G().actions.clear();
     G().hand_trackers.clear();
     G().test_cfg = {};
+    reset_cached_hand_meshes_for_test();
 }
 
 void set_test_config_overrides(const TestConfigOverrides& cfg) {
     std::lock_guard<std::mutex> lk(G().mu);
     G().test_cfg = cfg;
+    reset_cached_hand_meshes_for_test();
 }
 
 XRAPI_ATTR XrResult XRAPI_CALL mm_xrGetInstanceProcAddr(
@@ -3504,6 +3673,37 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrGetInstanceProcAddr(
         } else {
             *function = reinterpret_cast<PFN_xrVoidFunction>(&mm_xrPauseSimultaneousHandsAndControllersTrackingMETA);
         }
+        return XR_SUCCESS;
+    }
+
+    if (std::strcmp(name, "xrGetHandMeshFB") == 0) {
+        if (instance == XR_NULL_HANDLE) {
+            return XR_ERROR_HANDLE_INVALID;
+        }
+        bool mesh_enabled = false;
+        bool native_pt = false;
+        PFN_xrVoidFunction native_fn = nullptr;
+        {
+            std::lock_guard<std::mutex> lk(G().mu);
+            auto it = G().instances.find(instance);
+            if (it == G().instances.end()) {
+                return XR_ERROR_HANDLE_INVALID;
+            }
+            mesh_enabled = it->second.fb_mesh_enabled;
+            native_pt = it->second.native_fb_mesh_passthrough;
+            if (native_pt) {
+                native_fn = reinterpret_cast<PFN_xrVoidFunction>(it->second.pfn_native_get_hand_mesh);
+            }
+        }
+        if (!mesh_enabled) {
+            return XR_ERROR_FUNCTION_UNSUPPORTED;
+        }
+        if (native_pt) {
+            if (!native_fn) return XR_ERROR_FUNCTION_UNSUPPORTED;
+            *function = native_fn;
+            return XR_SUCCESS;
+        }
+        *function = reinterpret_cast<PFN_xrVoidFunction>(&mm_xrGetHandMeshFB);
         return XR_SUCCESS;
     }
 

@@ -1,5 +1,6 @@
 #include "mm_layer.h"
 #include "openxr_min.h"
+#include "xrshell_hand_mesh.h"
 
 #include <cmath>
 #include <cstdio>
@@ -131,6 +132,7 @@ XRAPI_ATTR XrResult XRAPI_CALL mock_xrCreateInstance(const XrInstanceCreateInfo*
         if (std::strcmp(e, XR_META_SIMULTANEOUS_HANDS_AND_CONTROLLERS_EXTENSION_NAME) == 0 ||
             std::strcmp(e, XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME) == 0 ||
             std::strcmp(e, XR_META_HAND_TRACKING_MICROGESTURES_EXTENSION_NAME) == 0 ||
+            std::strcmp(e, XR_FB_HAND_TRACKING_MESH_EXTENSION_NAME) == 0 ||
             (!M.include_native_fb_aim && std::strcmp(e, XR_FB_HAND_TRACKING_AIM_EXTENSION_NAME) == 0)) {
             return XR_ERROR_EXTENSION_NOT_PRESENT; // Real PICO runtime rejects unsupported extensions!
         }
@@ -363,7 +365,8 @@ XRAPI_ATTR XrResult XRAPI_CALL mock_xrLocateHandJointsEXT(XrHandTrackerEXT ht, c
             (M.use_custom_joints && i < 26) ? M.custom_joints[i] : M.hand_palm_pos[side];
     }
     for (auto* p = reinterpret_cast<XrBaseOutStructure*>(locs->next); p; p = p->next) {
-        if (p->type == XR_TYPE_HAND_TRACKING_DATA_SOURCE_STATE_EXT) {
+        if (p->type == XR_TYPE_HAND_TRACKING_DATA_SOURCE_STATE_EXT ||
+            p->type == XR_TYPE_HAND_TRACKING_SCALE_FB) {
             M.saw_unknown_locate_struct = true;
         } else if (p->type == XR_TYPE_HAND_TRACKING_AIM_STATE_FB) {
             auto* aim = reinterpret_cast<XrHandTrackingAimStateFB*>(p);
@@ -437,6 +440,14 @@ void test_extension_enum_and_gating() {
     reset_mock();
     pico_mm_xr::reset_layer_state_for_test();
     pico_mm_xr::set_real_gipa(&mock_gipa);
+    // Keep mesh APK absent in this baseline test so extension count is deterministic across host & device.
+    {
+        pico_mm_xr::TestConfigOverrides ov;
+        ov.active = true;
+        ov.mesh_apk_override_active = true;
+        ov.mesh_apk_path_override = "";
+        pico_mm_xr::set_test_config_overrides(ov);
+    }
 
     // 1. xrGetInstanceProcAddr("xrGetInstanceProcAddr") must return wrapper itself!
     auto self_gipa = get_proc<PFN_xrGetInstanceProcAddr>(XR_NULL_HANDLE, "xrGetInstanceProcAddr");
@@ -649,6 +660,13 @@ void test_fb_aim_and_xrshell_compat() {
     M.include_native_fb_aim = false; // Realistic PICO OS 5.13.7 runtime (does NOT advertise XR_FB_hand_tracking_aim)
     pico_mm_xr::reset_layer_state_for_test();
     pico_mm_xr::set_real_gipa(&mock_gipa);
+    {
+        pico_mm_xr::TestConfigOverrides ov;
+        ov.active = true;
+        ov.mesh_apk_override_active = true;
+        ov.mesh_apk_path_override = "";
+        pico_mm_xr::set_test_config_overrides(ov);
+    }
 
     auto pfn_enum = get_proc<PFN_xrEnumerateInstanceExtensionProperties>(XR_NULL_HANDLE, "xrEnumerateInstanceExtensionProperties");
     uint32_t count = 0;
@@ -1204,6 +1222,430 @@ void test_meta_microgestures() {
     CHECK(get_proc<PFN_xrDestroyInstance>(inst, "xrDestroyInstance")(inst) == XR_SUCCESS);
 }
 
+// Helper to write a minimal valid uncompressed (STORED) ZIP archive for cross-platform mesh tests.
+struct SynthZipEntry {
+    std::string          name;
+    std::vector<uint8_t> data;
+};
+
+void push_u16(std::vector<uint8_t>& b, uint16_t v) {
+    b.push_back(static_cast<uint8_t>(v & 0xFF));
+    b.push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
+}
+void push_u32(std::vector<uint8_t>& b, uint32_t v) {
+    b.push_back(static_cast<uint8_t>(v & 0xFF));
+    b.push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
+    b.push_back(static_cast<uint8_t>((v >> 16) & 0xFF));
+    b.push_back(static_cast<uint8_t>((v >> 24) & 0xFF));
+}
+void push_i32(std::vector<uint8_t>& b, int32_t v) {
+    uint32_t u = 0;
+    std::memcpy(&u, &v, sizeof(u));
+    push_u32(b, u);
+}
+void push_f32(std::vector<uint8_t>& b, float v) {
+    uint32_t u = 0;
+    std::memcpy(&u, &v, sizeof(u));
+    push_u32(b, u);
+}
+
+bool write_stored_zip(const std::string& path, const std::vector<SynthZipEntry>& entries) {
+    std::vector<uint8_t> out;
+    std::vector<uint32_t> local_offs;
+    local_offs.reserve(entries.size());
+
+    for (const auto& e : entries) {
+        local_offs.push_back(static_cast<uint32_t>(out.size()));
+        push_u32(out, 0x04034B50u); // local file header sig
+        push_u16(out, 20);          // version needed
+        push_u16(out, 0);           // flags
+        push_u16(out, 0);           // method = STORED
+        push_u16(out, 0);           // time
+        push_u16(out, 0);           // date
+        push_u32(out, 0);           // crc32 (unused by reader)
+        push_u32(out, static_cast<uint32_t>(e.data.size()));
+        push_u32(out, static_cast<uint32_t>(e.data.size()));
+        push_u16(out, static_cast<uint16_t>(e.name.size()));
+        push_u16(out, 0);           // extra len
+        out.insert(out.end(), e.name.begin(), e.name.end());
+        out.insert(out.end(), e.data.begin(), e.data.end());
+    }
+
+    const uint32_t cd_off = static_cast<uint32_t>(out.size());
+    for (size_t i = 0; i < entries.size(); ++i) {
+        const auto& e = entries[i];
+        push_u32(out, 0x02014B50u); // central dir sig
+        push_u16(out, 20);          // version made
+        push_u16(out, 20);          // version needed
+        push_u16(out, 0);           // flags
+        push_u16(out, 0);           // method = STORED
+        push_u16(out, 0);           // time
+        push_u16(out, 0);           // date
+        push_u32(out, 0);           // crc32
+        push_u32(out, static_cast<uint32_t>(e.data.size()));
+        push_u32(out, static_cast<uint32_t>(e.data.size()));
+        push_u16(out, static_cast<uint16_t>(e.name.size()));
+        push_u16(out, 0);           // extra
+        push_u16(out, 0);           // comment
+        push_u16(out, 0);           // disk start
+        push_u16(out, 0);           // int attr
+        push_u32(out, 0);           // ext attr
+        push_u32(out, local_offs[i]);
+        out.insert(out.end(), e.name.begin(), e.name.end());
+    }
+    const uint32_t cd_size = static_cast<uint32_t>(out.size()) - cd_off;
+
+    push_u32(out, 0x06054B50u); // EOCD
+    push_u16(out, 0);
+    push_u16(out, 0);
+    push_u16(out, static_cast<uint16_t>(entries.size()));
+    push_u16(out, static_cast<uint16_t>(entries.size()));
+    push_u32(out, cd_size);
+    push_u32(out, cd_off);
+    push_u16(out, 0);
+
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return false;
+    const bool ok = (std::fwrite(out.data(), 1, out.size(), f) == out.size());
+    std::fclose(f);
+    return ok;
+}
+
+std::string build_synthetic_hand_apk() {
+    static constexpr const char* kNames[26] = {
+        "palm", "wrist",
+        "thumb_metacarpal", "thumb_proximal", "thumb_distal", "thumb_tip",
+        "index_metacarpal", "index_proximal", "index_intermediate", "index_distal", "index_tip",
+        "middle_metacarpal", "middle_proximal", "middle_intermediate", "middle_distal", "middle_tip",
+        "ring_metacarpal", "ring_proximal", "ring_intermediate", "ring_distal", "ring_tip",
+        "little_metacarpal", "little_proximal", "little_intermediate", "little_distal", "little_tip",
+    };
+    static constexpr int32_t kParents[26] = {
+        1, -1, 1, 2, 3, 4,
+        1, 6, 7, 8, 9,
+        1, 11, 12, 13, 14,
+        1, 16, 17, 18, 19,
+        1, 21, 22, 23, 24,
+    };
+
+    std::vector<SynthZipEntry> entries;
+    for (int side = 0; side < 2; ++side) {
+        const std::string base = (side == 0)
+            ? "assets/mesh/HAND_L_OpenXR.MESH/"
+            : "assets/mesh/HAND_R_OpenXR.MESH/";
+        const std::string pref = (side == 0) ? "left_" : "right_";
+
+        // 2 triangles (6 unshared vertices -> 4 unique vertices after deduplication).
+        std::vector<uint8_t> face, normal, uv, weight, skel;
+        push_u32(face, 2);
+        push_u32(face, 0);
+        for (uint32_t i = 0; i < 6; ++i) push_u32(face, i);
+
+        // 4 unique corners; tri 0 = (0,1,2), tri 1 = (0,2,3) -> 6 source vertices
+        const float sign_x = (side == 0) ? -1.0f : 1.0f; // model space: left thumb -X -> output +X
+        const float vpos[4][3] = {
+            {0.0f, 0.0f, 0.01f},
+            {sign_x * 0.04f, -0.05f, 0.01f},
+            {0.0f, -0.18f, 0.01f},
+            {-sign_x * 0.04f, -0.05f, -0.01f},
+        };
+        const int tri_v[6] = {0, 1, 2, 0, 2, 3};
+
+        push_u32(normal, 6);
+        push_u32(uv, 6);
+        push_u32(weight, 6);
+        for (int k = 0; k < 6; ++k) {
+            const int vi = tri_v[k];
+            push_f32(normal, 0.0f);
+            push_f32(normal, 0.0f);
+            push_f32(normal, 1.0f); // model +Z -> G -> output +Y
+
+            push_f32(uv, static_cast<float>(vi) * 0.25f);
+            push_f32(uv, 0.5f);
+
+            push_f32(weight, vpos[vi][0]);
+            push_f32(weight, vpos[vi][1]);
+            push_f32(weight, vpos[vi][2]);
+            weight.push_back(3); // 3 valid influences, 4th slot holds junk
+            push_u16(weight, 1); push_f32(weight, 0.5f);  // wrist
+            push_u16(weight, 0); push_f32(weight, 0.3f);  // palm
+            push_u16(weight, 5); push_f32(weight, 0.2f);  // thumb_tip
+            push_u16(weight, 999); push_f32(weight, 99.0f); // junk beyond n
+        }
+
+        // Skeleton: 13-byte header + 26 * 204-byte records + 4-byte trailer.
+        // Model-space wrist bind rows so G @ (LOCAL_TO_JOINT @ axes)^T == Identity:
+        //   row 0 = ( +0.01,  0,     0    ) -> L2J(-1) -> (-1, 0, 0) -> G -> (+1, 0, 0)
+        //   row 1 = (  0,     0,    +0.01 ) -> L2J(+1) -> ( 0, 0,+1) -> G -> ( 0,+1, 0)
+        //   row 2 = (  0,    -0.01,  0    ) -> L2J(-1) -> ( 0,+1, 0) -> G -> ( 0, 0,+1)
+        push_u32(skel, 26);
+        push_u32(skel, 1);
+        push_u32(skel, 2);
+        skel.push_back(1);
+        for (uint32_t j = 0; j < 26; ++j) {
+            std::string bname = pref + kNames[j];
+            for (size_t c = 0; c < 32; ++c) {
+                uint16_t ch = (c < bname.size()) ? static_cast<uint8_t>(bname[c]) : 0;
+                push_u16(skel, ch);
+            }
+            push_i32(skel, kParents[j]);
+            push_u32(skel, 0);
+            push_u32(skel, j + 100);
+            const float bx = (j == 5) ? (sign_x * 0.05f) : 0.0f;
+            const float by = (j == 1) ? 0.0f : -0.01f * static_cast<float>(j);
+            const float bz = 0.0f;
+            const float bind[16] = {
+                0.01f, 0.0f,  0.0f,  0.0f,
+                0.0f,  0.0f,  0.01f, 0.0f,
+                0.0f, -0.01f, 0.0f,  0.0f,
+                bx,    by,    bz,    1.0f,
+            };
+            for (float f : bind) push_f32(skel, f);
+            for (int m = 0; m < 16; ++m) push_f32(skel, (m % 5 == 0) ? 1.0f : 0.0f);
+        }
+        push_f32(skel, 1.0f);
+
+        entries.push_back({base + "face", std::move(face)});
+        entries.push_back({base + "normal", std::move(normal)});
+        entries.push_back({base + "uv_0", std::move(uv)});
+        entries.push_back({base + "weight", std::move(weight)});
+        entries.push_back({base + "skeleton/skeleton", std::move(skel)});
+    }
+
+#ifdef __ANDROID__
+    const std::string path = "/data/local/tmp/phe_synth_mesh_test.apk";
+#elif defined(_WIN32)
+    const char* tmp = std::getenv("TEMP");
+    const std::string path = std::string(tmp ? tmp : ".") + "\\phe_synth_mesh_test.apk";
+#else
+    const std::string path = "/tmp/phe_synth_mesh_test.apk";
+#endif
+    CHECK(write_stored_zip(path, entries));
+    return path;
+}
+
+void test_fb_hand_tracking_mesh() {
+    reset_mock();
+    pico_mm_xr::reset_layer_state_for_test();
+    pico_mm_xr::set_real_gipa(&mock_gipa);
+
+    const std::string synth_apk = build_synthetic_hand_apk();
+    pico_mm_xr::TestConfigOverrides ov;
+    ov.active = true;
+    ov.hand_ext_enabled = true;
+    ov.mesh_apk_override_active = true;
+    ov.mesh_apk_path_override = synth_apk;
+    pico_mm_xr::set_test_config_overrides(ov);
+
+    // 1. Enumeration advertises XR_FB_hand_tracking_mesh v3 when mesh APK is available.
+    auto pfn_enum = get_proc<PFN_xrEnumerateInstanceExtensionProperties>(XR_NULL_HANDLE, "xrEnumerateInstanceExtensionProperties");
+    uint32_t count = 0;
+    CHECK(pfn_enum(nullptr, 0, &count, nullptr) == XR_SUCCESS);
+    std::vector<XrExtensionProperties> exts(count);
+    for (auto& e : exts) e.type = XR_TYPE_EXTENSION_PROPERTIES;
+    CHECK(pfn_enum(nullptr, count, &count, exts.data()) == XR_SUCCESS);
+    bool found_mesh_v3 = false;
+    for (const auto& e : exts) {
+        if (std::strcmp(e.extensionName, XR_FB_HAND_TRACKING_MESH_EXTENSION_NAME) == 0 &&
+            e.extensionVersion == XR_FB_hand_tracking_mesh_SPEC_VERSION) {
+            found_mesh_v3 = true;
+        }
+    }
+    CHECK(found_mesh_v3);
+
+    // 2. Dependency enforcement: XR_FB_hand_tracking_mesh without XR_EXT_hand_tracking -> DEPENDENCY_NOT_ENABLED.
+    auto pfn_create = get_proc<PFN_xrCreateInstance>(XR_NULL_HANDLE, "xrCreateInstance");
+    const char* bad_exts[] = {XR_FB_HAND_TRACKING_MESH_EXTENSION_NAME};
+    XrInstanceCreateInfo bad_ci{};
+    bad_ci.type = XR_TYPE_INSTANCE_CREATE_INFO;
+    bad_ci.enabledExtensionCount = 1;
+    bad_ci.enabledExtensionNames = bad_exts;
+    XrInstance bad_inst = XR_NULL_HANDLE;
+    CHECK(pfn_create(&bad_ci, &bad_inst) == XR_ERROR_EXTENSION_DEPENDENCY_NOT_ENABLED);
+
+    // 3. Instance WITHOUT XR_FB_hand_tracking_mesh rejects xrGetHandMeshFB lookup.
+    const char* plain_exts[] = {XR_EXT_HAND_TRACKING_EXTENSION_NAME};
+    XrInstanceCreateInfo plain_ci{};
+    plain_ci.type = XR_TYPE_INSTANCE_CREATE_INFO;
+    plain_ci.enabledExtensionCount = 1;
+    plain_ci.enabledExtensionNames = plain_exts;
+    XrInstance plain_inst = XR_NULL_HANDLE;
+    CHECK(pfn_create(&plain_ci, &plain_inst) == XR_SUCCESS);
+    PFN_xrVoidFunction fn = nullptr;
+    CHECK(pico_mm_xr::mm_xrGetInstanceProcAddr(plain_inst, "xrGetHandMeshFB", &fn) == XR_ERROR_FUNCTION_UNSUPPORTED);
+    CHECK(fn == nullptr);
+    CHECK(get_proc<PFN_xrDestroyInstance>(plain_inst, "xrDestroyInstance")(plain_inst) == XR_SUCCESS);
+
+    // 4. Instance WITH XR_EXT_hand_tracking + XR_FB_hand_tracking_mesh succeeds and strips extension downstream.
+    const char* mesh_exts[] = {XR_EXT_HAND_TRACKING_EXTENSION_NAME, XR_FB_HAND_TRACKING_MESH_EXTENSION_NAME};
+    XrInstanceCreateInfo mci{};
+    mci.type = XR_TYPE_INSTANCE_CREATE_INFO;
+    mci.enabledExtensionCount = 2;
+    mci.enabledExtensionNames = mesh_exts;
+    XrInstance inst = XR_NULL_HANDLE;
+    CHECK(pfn_create(&mci, &inst) == XR_SUCCESS);
+
+    auto pfn_mesh = get_proc<PFN_xrGetHandMeshFB>(inst, "xrGetHandMeshFB");
+    CHECK(pfn_mesh != nullptr);
+    auto pfn_cs = get_proc<PFN_xrCreateSession>(inst, "xrCreateSession");
+    auto pfn_cht = get_proc<PFN_xrCreateHandTrackerEXT>(inst, "xrCreateHandTrackerEXT");
+    auto pfn_lht = get_proc<PFN_xrLocateHandJointsEXT>(inst, "xrLocateHandJointsEXT");
+
+    XrSession sess = XR_NULL_HANDLE;
+    CHECK(pfn_cs(inst, nullptr, &sess) == XR_SUCCESS);
+    XrHandTrackerEXT ht_l = XR_NULL_HANDLE, ht_r = XR_NULL_HANDLE;
+    XrHandTrackerCreateInfoEXT htci{XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT, nullptr, XR_HAND_LEFT_EXT, 0};
+    CHECK(pfn_cht(sess, &htci, &ht_l) == XR_SUCCESS);
+    htci.hand = XR_HAND_RIGHT_EXT;
+    CHECK(pfn_cht(sess, &htci, &ht_r) == XR_SUCCESS);
+
+    // 5. Two-call idiom & validation checks.
+    XrHandTrackingMeshFB m{};
+    m.type = XR_TYPE_HAND_TRACKING_MESH_FB;
+    CHECK(pfn_mesh(ht_l, &m) == XR_SUCCESS);
+    CHECK(m.jointCountOutput == 26);
+    CHECK(m.vertexCountOutput == 4);
+    CHECK(m.indexCountOutput == 6);
+
+    // Bad type -> VALIDATION_FAILURE
+    XrHandTrackingMeshFB bad_m = m;
+    bad_m.type = XR_TYPE_SYSTEM_PROPERTIES;
+    CHECK(pfn_mesh(ht_l, &bad_m) == XR_ERROR_VALIDATION_FAILURE);
+
+    // Insufficient vertex capacity -> SIZE_INSUFFICIENT
+    XrHandTrackingMeshFB small_m{};
+    small_m.type = XR_TYPE_HAND_TRACKING_MESH_FB;
+    small_m.vertexCapacityInput = 2;
+    CHECK(pfn_mesh(ht_l, &small_m) == XR_ERROR_SIZE_INSUFFICIENT);
+    CHECK(small_m.vertexCountOutput == 4);
+
+    // Non-zero capacity with null buffer -> VALIDATION_FAILURE
+    XrHandTrackingMeshFB null_m{};
+    null_m.type = XR_TYPE_HAND_TRACKING_MESH_FB;
+    null_m.indexCapacityInput = 6;
+    null_m.indices = nullptr;
+    CHECK(pfn_mesh(ht_l, &null_m) == XR_ERROR_VALIDATION_FAILURE);
+
+    // Full valid copy for both left and right hands.
+    for (int side = 0; side < 2; ++side) {
+        std::vector<XrPosef> poses(26);
+        std::vector<float> radii(26);
+        std::vector<XrHandJointEXT> parents(26);
+        std::vector<XrVector3f> pos(4), nrm(4);
+        std::vector<XrVector2f> uvs(4);
+        std::vector<XrVector4sFB> bi(4);
+        std::vector<XrVector4f> bw(4);
+        std::vector<int16_t> idx(6);
+
+        XrHandTrackingMeshFB fm{};
+        fm.type = XR_TYPE_HAND_TRACKING_MESH_FB;
+        fm.jointCapacityInput = 26;
+        fm.jointBindPoses = poses.data();
+        fm.jointRadii = radii.data();
+        fm.jointParents = parents.data();
+        fm.vertexCapacityInput = 4;
+        fm.vertexPositions = pos.data();
+        fm.vertexNormals = nrm.data();
+        fm.vertexUVs = uvs.data();
+        fm.vertexBlendIndices = bi.data();
+        fm.vertexBlendWeights = bw.data();
+        fm.indexCapacityInput = 6;
+        fm.indices = idx.data();
+
+        CHECK(pfn_mesh(side == 0 ? ht_l : ht_r, &fm) == XR_SUCCESS);
+        CHECK(parents[XR_HAND_JOINT_WRIST_EXT] == XR_HAND_JOINT_MAX_ENUM_EXT);
+        CHECK(parents[XR_HAND_JOINT_PALM_EXT] == static_cast<XrHandJointEXT>(XR_HAND_JOINT_WRIST_EXT));
+        // Wrist bind pose == identity
+        const XrPosef& wp = poses[XR_HAND_JOINT_WRIST_EXT];
+        CHECK(std::fabs(wp.orientation.x) < 1e-4f && std::fabs(wp.orientation.y) < 1e-4f &&
+              std::fabs(wp.orientation.z) < 1e-4f && std::fabs(wp.orientation.w - 1.0f) < 1e-4f);
+        CHECK(std::fabs(wp.position.x) < 1e-5f && std::fabs(wp.position.y) < 1e-5f &&
+              std::fabs(wp.position.z) < 1e-5f);
+        // Thumb tip on +X for left, -X for right
+        const float tx = poses[XR_HAND_JOINT_THUMB_TIP_EXT].position.x;
+        CHECK(side == 0 ? (tx > 0.04f) : (tx < -0.04f));
+        // Normals transformed (+Z -> +Y) and weights sum to 1 across 3 influences
+        CHECK(std::fabs(nrm[0].y - 1.0f) < 1e-4f);
+        CHECK(bi[0].x == 1 && bi[0].y == 0 && bi[0].z == 5 && bi[0].w == 0);
+        const float wsum = bw[0].x + bw[0].y + bw[0].z + bw[0].w;
+        CHECK(std::fabs(wsum - 1.0f) < 1e-5f && std::fabs(bw[0].z - 0.2f) < 1e-5f);
+        CHECK(idx[0] == 0 && idx[1] == 1 && idx[2] == 2 && idx[3] == 0 && idx[4] == 2 && idx[5] == 3);
+    }
+
+    // 6. XrHandTrackingScaleFB in xrLocateHandJointsEXT: unlinked before runtime, relinked & filled after.
+    M.saw_unknown_locate_struct = false;
+    XrHandJointLocationEXT joints[26] = {};
+    XrHandTrackingScaleFB scale{};
+    scale.type = XR_TYPE_HAND_TRACKING_SCALE_FB;
+    scale.overrideHandScale = XR_FALSE;
+    scale.overrideValueInput = 1.25f;
+    XrHandJointLocationsEXT locs{XR_TYPE_HAND_JOINT_LOCATIONS_EXT, &scale, XR_FALSE, 26, joints};
+    XrHandJointsLocateInfoEXT li{XR_TYPE_HAND_JOINTS_LOCATE_INFO_EXT, nullptr, 1, 1000};
+    CHECK(pfn_lht(ht_l, &li, &locs) == XR_SUCCESS);
+    CHECK(!M.saw_unknown_locate_struct);
+    CHECK(locs.next == &scale);
+    CHECK(std::fabs(scale.sensorOutput - 1.0f) < 1e-5f);
+    CHECK(std::fabs(scale.currentOutput - 1.0f) < 1e-5f);
+
+    scale.overrideHandScale = XR_TRUE;
+    scale.overrideValueInput = 1.25f;
+    CHECK(pfn_lht(ht_l, &li, &locs) == XR_SUCCESS);
+    CHECK(!M.saw_unknown_locate_struct);
+    CHECK(std::fabs(scale.sensorOutput - 1.0f) < 1e-5f);
+    CHECK(std::fabs(scale.currentOutput - 1.25f) < 1e-5f);
+
+    // 7. Kill-switch hides XR_FB_hand_tracking_mesh and rejects xrCreateInstance.
+    ov.hand_ext_enabled = false;
+    pico_mm_xr::set_test_config_overrides(ov);
+    XrInstance kill_inst = XR_NULL_HANDLE;
+    CHECK(pfn_create(&mci, &kill_inst) == XR_ERROR_EXTENSION_NOT_PRESENT);
+
+    CHECK(get_proc<PFN_xrDestroyInstance>(inst, "xrDestroyInstance")(inst) == XR_SUCCESS);
+    std::remove(synth_apk.c_str());
+
+#ifdef __ANDROID__
+    // 8. On-device live verification against real /system/priv-app/XRShell/XRShell.apk (if present).
+    if (std::FILE* probe = std::fopen(pico_mm_xr::kDefaultXrshellApkPath, "rb")) {
+        std::fclose(probe);
+        pico_mm_xr::HandMeshSet real_set;
+        CHECK(pico_mm_xr::load_xrshell_hand_meshes_from_apk(pico_mm_xr::kDefaultXrshellApkPath, real_set));
+        CHECK(real_set.loaded);
+        for (int side = 0; side < 2; ++side) {
+            const auto& hm = real_set.hand[side];
+            CHECK(hm.valid());
+            CHECK(hm.joint_bind_poses.size() == 26);
+            CHECK(hm.vertex_positions.size() == 1361);
+            CHECK(hm.indices.size() == 8154);
+            CHECK(hm.joint_parents[XR_HAND_JOINT_WRIST_EXT] == XR_HAND_JOINT_MAX_ENUM_EXT);
+            const XrPosef& wp = hm.joint_bind_poses[XR_HAND_JOINT_WRIST_EXT];
+            CHECK(std::fabs(wp.orientation.x) < 1e-4f && std::fabs(wp.orientation.y) < 1e-4f &&
+                  std::fabs(wp.orientation.z) < 1e-4f && std::fabs(wp.orientation.w - 1.0f) < 1e-4f);
+            CHECK(std::fabs(wp.position.x) < 1e-5f && std::fabs(wp.position.y) < 1e-5f &&
+                  std::fabs(wp.position.z) < 1e-5f);
+            const float thumb_x = hm.joint_bind_poses[XR_HAND_JOINT_THUMB_TIP_EXT].position.x;
+            CHECK(side == 0 ? (thumb_x > 0.02f) : (thumb_x < -0.02f));
+            for (float r : hm.joint_radii) {
+                CHECK(std::isfinite(r) && r > 0.003f && r < 0.035f);
+            }
+            for (size_t v = 0; v < hm.vertex_positions.size(); ++v) {
+                const auto& w = hm.vertex_blend_weights[v];
+                const float ws = w.x + w.y + w.z + w.w;
+                CHECK(std::isfinite(ws) && std::fabs(ws - 1.0f) < 1e-4f);
+                const auto& n = hm.vertex_normals[v];
+                const float nl = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+                CHECK(std::isfinite(nl) && std::fabs(nl - 1.0f) < 1e-3f);
+            }
+            for (int16_t idx_val : hm.indices) {
+                CHECK(idx_val >= 0 && idx_val < static_cast<int16_t>(hm.vertex_positions.size()));
+            }
+        }
+        std::printf("LIVE XRShell.apk hand mesh verified: L=%zu v/%zu tri, R=%zu v/%zu tri\n",
+                    real_set.hand[0].vertex_positions.size(), real_set.hand[0].indices.size() / 3,
+                    real_set.hand[1].vertex_positions.size(), real_set.hand[1].indices.size() / 3);
+    }
+#endif
+}
+
 } // namespace
 
 int main() {
@@ -1212,6 +1654,7 @@ int main() {
     test_fb_aim_and_xrshell_compat();
     test_hand_tracking_data_source();
     test_meta_microgestures();
+    test_fb_hand_tracking_mesh();
     if (g_failures == 0) {
         std::printf("ALL mm_layer_test CHECKS PASSED!\n");
         return 0;
