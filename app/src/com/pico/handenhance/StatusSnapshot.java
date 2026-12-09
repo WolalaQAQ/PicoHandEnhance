@@ -16,6 +16,8 @@ final class StatusSnapshot {
     String mmEnableVal = "";
     String mmSuppressVal = "";
     String mmSuppressCmVal = "";
+    String handExtEnableVal = "";
+    String dominantHandVal = "";
     String activeInputDevice = "";
     boolean origLibExists = false;
     boolean mmLayerInstalled = false;

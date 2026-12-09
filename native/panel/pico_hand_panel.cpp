@@ -65,6 +65,8 @@ constexpr const char* kPropRetry = "persist.pxr.quest_hand.retry";
 constexpr const char* kPropMmEnable = "persist.pxr.multimodal.enable";
 constexpr const char* kPropMmSuppress = "persist.pxr.multimodal.suppress_held";
 constexpr const char* kPropMmSuppressCm = "persist.pxr.multimodal.suppress_cm";
+constexpr const char* kPropHandExtEnable = "persist.pxr.hand_ext.enable";
+constexpr const char* kPropDominantHand = "persist.pxr.hand_ext.dominant_hand";
 constexpr const char* kPropActiveInput = "pvr.active.input_device";
 constexpr size_t kMaxRequestBytes = 4096;
 constexpr time_t kStaleFileAgeSec = 30;
@@ -742,6 +744,8 @@ std::string build_status_payload(bool include_logs = true) {
     out += "prop_mm_enable=" + read_sysprop(kPropMmEnable) + "\n";
     out += "prop_mm_suppress=" + read_sysprop(kPropMmSuppress) + "\n";
     out += "prop_mm_suppress_cm=" + read_sysprop(kPropMmSuppressCm) + "\n";
+    out += "prop_hand_ext_enable=" + read_sysprop(kPropHandExtEnable) + "\n";
+    out += "prop_dominant_hand=" + read_sysprop(kPropDominantHand) + "\n";
     out += "active_input_device=" + read_sysprop(kPropActiveInput) + "\n";
     struct stat ost {};
     const bool orig_exists = (stat(kOrigLibPath, &ost) == 0 && S_ISREG(ost.st_mode) && ost.st_size > 4096);
@@ -1003,6 +1007,21 @@ void handle_request(int mb_fd, uid_t uid, const Request& req) {
             err_msg = "invalid mm_suppress_cm value\n";
         } else {
             rc = run_exec({"/system/bin/setprop", kPropMmSuppressCm, req.arg.c_str()}, &err_msg);
+        }
+    } else if (req.action == "set_hand_ext_enable") {
+        if (req.arg != "0" && req.arg != "1") {
+            rc = 2;
+            err_msg = "invalid hand_ext_enable value\n";
+        } else {
+            rc = run_exec({"/system/bin/setprop", kPropHandExtEnable, req.arg.c_str()}, &err_msg);
+        }
+    } else if (req.action == "set_dominant_hand") {
+        if (req.arg != "auto" && req.arg != "left" && req.arg != "right") {
+            rc = 2;
+            err_msg = "invalid dominant_hand value\n";
+        } else {
+            const char* val = (req.arg == "auto") ? "" : req.arg.c_str();
+            rc = run_exec({"/system/bin/setprop", kPropDominantHand, val}, &err_msg);
         }
     } else if (req.action == "restart_service") {
         include_logs = true;

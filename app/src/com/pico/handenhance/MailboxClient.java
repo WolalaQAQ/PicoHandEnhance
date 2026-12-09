@@ -26,6 +26,8 @@ final class MailboxClient {
     static final String ACTION_SET_MM_ENABLE = "set_mm_enable";
     static final String ACTION_SET_MM_SUPPRESS = "set_mm_suppress";
     static final String ACTION_SET_MM_SUPPRESS_CM = "set_mm_suppress_cm";
+    static final String ACTION_SET_HAND_EXT_ENABLE = "set_hand_ext_enable";
+    static final String ACTION_SET_DOMINANT_HAND = "set_dominant_hand";
     static final String ACTION_RESTART_SERVICE = "restart_service";
 
     private static final int MAX_LOG_LINES = 8;
@@ -93,6 +95,10 @@ final class MailboxClient {
                 s.mmSuppressVal = line.substring(17).trim();
             } else if (line.startsWith("prop_mm_suppress_cm=")) {
                 s.mmSuppressCmVal = line.substring(20).trim();
+            } else if (line.startsWith("prop_hand_ext_enable=")) {
+                s.handExtEnableVal = line.substring(21).trim();
+            } else if (line.startsWith("prop_dominant_hand=")) {
+                s.dominantHandVal = line.substring(19).trim();
             } else if (line.startsWith("active_input_device=")) {
                 s.activeInputDevice = line.substring(20).trim();
             } else if (line.startsWith("orig_exists=")) {
