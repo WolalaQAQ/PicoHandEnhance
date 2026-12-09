@@ -414,6 +414,7 @@ def build_apk(
     key_alias: str,
     key_pass: str,
     release_apk_out: Path,
+    handtest_so: Path | None = None,
 ) -> tuple[Path, str]:
     bt = find_build_tools(sdk_root)
     android_jar = find_android_jar(sdk_root)
@@ -504,6 +505,9 @@ def build_apk(
 
     with zipfile.ZipFile(unaligned_apk, "a", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         zf.write(dex_file, "classes.dex")
+        if handtest_so is not None and handtest_so.is_file():
+            # Store native .so uncompressed so zipalign -p 4 page-aligns it for Android 10+ direct mmap.
+            zf.write(handtest_so, "lib/arm64-v8a/libphe_handtest.so", compress_type=zipfile.ZIP_STORED)
 
     try:
         if staged_apk.exists():
@@ -926,7 +930,37 @@ def main() -> int:
     if args.test_host:
         run_host_mm_test(build_dir)
 
-    # 4. Build and sign companion APK first so we know the exact cert SHA-256 to pin in pico_hand_panel
+    # 4. Build native OpenXR VR tester JNI library + sign companion APK so we know the exact cert SHA-256
+    handtest_so = build_dir / "app" / "libphe_handtest.so"
+    handtest_so.parent.mkdir(parents=True, exist_ok=True)
+    run_cmd(
+        [
+            clang64,
+            "-std=c++17",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-fPIC",
+            "-shared",
+            "-fvisibility=hidden",
+            "-static-libstdc++",
+            f"-I{mm_dir}",
+            str(REPO_ROOT / "native" / "handtest" / "phe_handtest_jni.cpp"),
+            "-o",
+            str(handtest_so),
+            "-llog",
+            "-ldl",
+            "-lEGL",
+            "-lGLESv3",
+            "-ljnigraphics",
+            "-lm",
+            "-Wl,--exclude-libs,ALL",
+            "-Wl,-soname,libphe_handtest.so",
+            "-Wl,--no-undefined",
+        ]
+    )
+
     ks_path, ks_pass, key_alias, key_pass = ensure_keystore(args, keytool, build_dir)
     release_apk = release_dir / f"PicoHandEnhance-v{version}.apk"
     apk_path, cert_sha256 = build_apk(
@@ -940,6 +974,7 @@ def main() -> int:
         key_alias=key_alias,
         key_pass=key_pass,
         release_apk_out=release_apk,
+        handtest_so=handtest_so,
     )
     print(f"==> Companion APK signed with cert SHA-256: {cert_sha256}")
 

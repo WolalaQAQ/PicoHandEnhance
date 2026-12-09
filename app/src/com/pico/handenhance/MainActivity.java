@@ -1,6 +1,7 @@
 package com.pico.handenhance;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -33,6 +34,7 @@ public class MainActivity extends Activity {
     private static final String QUEST = "QUEST";
     private static final String STOCK = "STOCK";
     private static final String[] CM_VALUES = {"10", "13", "16", "20"};
+    private static final String[] DOM_VALUES = {"auto", "right", "left"};
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -89,6 +91,12 @@ public class MainActivity extends Activity {
     private ToggleRow mmSuppressRow;
     private SegmentedControl mmCmControl;
     private TextView mmCmMeta;
+
+    private Pill handExtBadge;
+    private TextView handExtMeta;
+    private ToggleRow handExtEnableRow;
+    private SegmentedControl dominantHandControl;
+    private ActionButton btnVrTest;
 
     private ActionButton btnReset;
     private TextView resetMeta;
@@ -182,6 +190,7 @@ public class MainActivity extends Activity {
 
         col.addView(sectionLabel(getString(R.string.section_mm_title), getString(R.string.section_mm_hint)), matchWrap(36));
         col.addView(buildMultimodalCard(), matchWrap(14));
+        col.addView(buildHandExtCard(), matchWrap(14));
 
         col.addView(sectionLabel(getString(R.string.section_maint_title), getString(R.string.section_maint_hint)), matchWrap(36));
         col.addView(buildMaintenanceCard(), matchWrap(14));
@@ -361,6 +370,45 @@ public class MainActivity extends Activity {
                 new String[]{"10 cm", "13 cm", "16 cm", "20 cm"}, null,
                 this::onMmCmSegmentClicked);
         card.addView(mmCmControl, matchWrap(14));
+        return card;
+    }
+
+    private View buildHandExtCard() {
+        LinearLayout card = card();
+        handExtMeta = Ui.text(this, "", 12.5f, Ui.TEXT_3, Ui.MONO);
+        handExtBadge = new Pill(this, false, false);
+        card.addView(cardHeader(Glyph.HAND_ORBIT, getString(R.string.hand_ext_title), handExtMeta, handExtBadge), matchWrap(0));
+
+        card.addView(Ui.divider(this), hairline(18));
+        handExtEnableRow = new ToggleRow(this,
+                getString(R.string.hand_ext_toggle_title),
+                getString(R.string.hand_ext_toggle_desc),
+                on -> onMmToggle(MailboxClient.ACTION_SET_HAND_EXT_ENABLE, on, handExtEnableRow,
+                        getString(R.string.toast_hand_ext_on),
+                        getString(R.string.toast_hand_ext_off)));
+        card.addView(handExtEnableRow, bleed(6));
+
+        card.addView(Ui.divider(this), hairline(6));
+        card.addView(Ui.text(this, getString(R.string.hand_ext_dom_title), 16, Ui.TEXT_1, Ui.MEDIUM), matchWrap(18));
+        TextView domDesc = Ui.text(this, getString(R.string.hand_ext_dom_desc), 13.5f, Ui.TEXT_2, Ui.REGULAR);
+        card.addView(domDesc, matchWrap(3));
+        dominantHandControl = new SegmentedControl(this,
+                new String[]{
+                        getString(R.string.hand_ext_dom_auto),
+                        getString(R.string.hand_ext_dom_right),
+                        getString(R.string.hand_ext_dom_left)
+                },
+                null,
+                this::onDominantHandSegmentClicked);
+        card.addView(dominantHandControl, matchWrap(14));
+
+        card.addView(Ui.divider(this), hairline(18));
+        btnVrTest = new ActionButton(this, Glyph.HAND, getString(R.string.hand_ext_test_btn), ActionButton.PRIMARY);
+        btnVrTest.setOnClickListener(v -> onLaunchVrTestClicked());
+        card.addView(maintenanceRow(Glyph.HAND, Ui.ACCENT,
+                getString(R.string.hand_ext_test_title),
+                getString(R.string.hand_ext_test_desc),
+                null, btnVrTest), matchWrap(4));
         return card;
     }
 
@@ -621,6 +669,32 @@ public class MainActivity extends Activity {
         mmCmControl.setSelectedIndex(index);
         runMailboxAction(MailboxClient.ACTION_SET_MM_SUPPRESS_CM, nextVal, null, false,
                 getString(R.string.toast_cm_set, nextVal));
+    }
+
+    private void onDominantHandSegmentClicked(int index) {
+        if (busy) return;
+        final String nextVal = DOM_VALUES[index];
+        String curRaw = last.dominantHandVal == null ? "" : last.dominantHandVal.trim().toLowerCase(Locale.US);
+        String cur = ("left".equals(curRaw) || "right".equals(curRaw)) ? curRaw : "auto";
+        if (last.daemonReachable && nextVal.equals(cur)) {
+            return;
+        }
+        dominantHandControl.setSelectedIndex(index);
+        String label = "left".equals(nextVal) ? getString(R.string.hand_ext_dom_left)
+                : "right".equals(nextVal) ? getString(R.string.hand_ext_dom_right)
+                : getString(R.string.hand_ext_dom_auto);
+        runMailboxAction(MailboxClient.ACTION_SET_DOMINANT_HAND, nextVal, null, false,
+                getString(R.string.toast_dom_set, label));
+    }
+
+    private void onLaunchVrTestClicked() {
+        try {
+            Intent intent = new Intent(this, HandTestActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            showToast(getString(R.string.toast_vr_test_failed, String.valueOf(e.getMessage())));
+        }
     }
 
     private void onResetClicked() {
@@ -1230,6 +1304,7 @@ public class MainActivity extends Activity {
             mmSuppressRow.setChecked(false, false);
             mmCmControl.setSelectedIndex(-1);
             mmCmMeta.setText("");
+            renderHandExt(s);
             return;
         }
         if (s.mmLayerInstalled) {
@@ -1254,6 +1329,34 @@ public class MainActivity extends Activity {
                 getString(mmOn ? R.string.state_on : R.string.state_off),
                 getString(suppressOn ? R.string.state_on : R.string.state_off),
                 cm));
+        renderHandExt(s);
+    }
+
+    private void renderHandExt(StatusSnapshot s) {
+        if (!s.daemonReachable) {
+            handExtBadge.set(getString(s.connecting ? R.string.mm_badge_reading : R.string.mm_badge_unknown),
+                    Ui.NEUTRAL, false);
+            handExtMeta.setText(getString(s.connecting ? R.string.mm_meta_reading : R.string.mm_meta_disconnected));
+            handExtEnableRow.setChecked(false, false);
+            dominantHandControl.setSelectedIndex(-1);
+            return;
+        }
+        if (s.mmLayerInstalled) {
+            handExtBadge.set(getString(R.string.mm_badge_ready), Ui.SAGE, false);
+        } else {
+            handExtBadge.set(getString(R.string.mm_badge_unmounted), Ui.AMBER, false);
+        }
+        boolean extOn = !"0".equals(s.handExtEnableVal);
+        handExtEnableRow.setChecked(extOn, true);
+        String domRaw = s.dominantHandVal == null ? "" : s.dominantHandVal.trim().toLowerCase(Locale.US);
+        int domIdx = "right".equals(domRaw) ? 1 : "left".equals(domRaw) ? 2 : 0;
+        dominantHandControl.setSelectedIndex(domIdx);
+        String domLabel = domIdx == 1 ? getString(R.string.hand_ext_dom_right)
+                : domIdx == 2 ? getString(R.string.hand_ext_dom_left)
+                : getString(R.string.hand_ext_dom_auto);
+        handExtMeta.setText(getString(R.string.hand_ext_meta_summary,
+                getString(extOn ? R.string.state_on : R.string.state_off),
+                domLabel));
     }
 
     private void updatePills(StatusSnapshot s) {
@@ -1420,6 +1523,9 @@ public class MainActivity extends Activity {
         mmEnableRow.setEnabled(enabled);
         mmSuppressRow.setEnabled(enabled);
         mmCmControl.setEnabled(enabled);
+        handExtEnableRow.setEnabled(enabled);
+        dominantHandControl.setEnabled(enabled);
+        btnVrTest.setEnabled(enabled);
         btnReset.setEnabled(enabled);
         btnRetry.setEnabled(enabled);
         btnRefresh.setEnabled(enabled);

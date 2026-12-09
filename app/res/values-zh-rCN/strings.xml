@@ -54,6 +54,23 @@
     <string name="state_on">开</string>
     <string name="state_off">关</string>
 
+    <string name="hand_ext_title">标准手部交互扩展</string>
+    <string name="hand_ext_meta_summary">扩展：%1$s · 惯用手：%2$s</string>
+    <string name="hand_ext_toggle_title">启用标准 OpenXR 手部扩展</string>
+    <string name="hand_ext_toggle_desc">向 OpenXR 应用暴露 XR_FB_hand_tracking_aim (v2)、XR_FB_hand_tracking_mesh (v3)、XR_EXT_hand_tracking_data_source 与 XR_META_hand_tracking_microgestures（下次启动应用生效）。</string>
+    <string name="hand_ext_dom_title">惯用手（Dominant Hand）</string>
+    <string name="hand_ext_dom_desc">决定 AIM DOMINANT_HAND 位与非惯用手 MENU_PRESSED 手势归属（即时生效）。</string>
+    <string name="hand_ext_dom_auto">自动（右）</string>
+    <string name="hand_ext_dom_right">右手</string>
+    <string name="hand_ext_dom_left">左手</string>
+    <string name="hand_ext_test_title">VR 手势与扩展实时测试</string>
+    <string name="hand_ext_test_desc">进入沉浸式 OpenXR 测试 HUD，实时渲染 PICO 原生 3D 蒙皮手模，核对 Mesh、4 指捏合、Aim 射线、DataSource、5 类微手势与多模态。</string>
+    <string name="hand_ext_test_btn">进入 VR 测试</string>
+    <string name="toast_hand_ext_on">已开启标准 OpenXR 手部扩展（下次启动应用生效）</string>
+    <string name="toast_hand_ext_off">已关闭标准 OpenXR 手部扩展（下次启动应用生效）</string>
+    <string name="toast_dom_set">惯用手已设为：%1$s</string>
+    <string name="toast_vr_test_failed">无法启动 VR 测试界面：%1$s</string>
+
     <string name="section_maint_title">维护与诊断</string>
     <string name="section_maint_hint">仅在手追异常时使用</string>
     <string name="maint_reset_title">重置时序 / 手尺</string>

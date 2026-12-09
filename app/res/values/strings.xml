@@ -54,6 +54,23 @@
     <string name="state_on">On</string>
     <string name="state_off">Off</string>
 
+    <string name="hand_ext_title">Standard Hand Extensions</string>
+    <string name="hand_ext_meta_summary">Extensions: %1$s · Dominant: %2$s</string>
+    <string name="hand_ext_toggle_title">Enable Standard Hand Extensions</string>
+    <string name="hand_ext_toggle_desc">Advertises XR_FB_hand_tracking_aim (v2), XR_FB_hand_tracking_mesh (v3), XR_EXT_hand_tracking_data_source, and XR_META_hand_tracking_microgestures (applies on next app launch).</string>
+    <string name="hand_ext_dom_title">Dominant Hand</string>
+    <string name="hand_ext_dom_desc">Controls AIM DOMINANT_HAND bit and non-dominant MENU_PRESSED synthesis (applies immediately).</string>
+    <string name="hand_ext_dom_auto">Auto (Right)</string>
+    <string name="hand_ext_dom_right">Right</string>
+    <string name="hand_ext_dom_left">Left</string>
+    <string name="hand_ext_test_title">Live VR Hand &amp; Extension Tester</string>
+    <string name="hand_ext_test_desc">Opens an immersive OpenXR HUD with PICO 3D skinned hands to verify Mesh, 4-finger pinch, Aim ray, DataSource, 5 microgestures, and simultaneous tracking.</string>
+    <string name="hand_ext_test_btn">Launch VR Tester</string>
+    <string name="toast_hand_ext_on">Standard OpenXR hand extensions enabled (applies on next app launch)</string>
+    <string name="toast_hand_ext_off">Standard OpenXR hand extensions disabled (applies on next app launch)</string>
+    <string name="toast_dom_set">Dominant hand set to %1$s</string>
+    <string name="toast_vr_test_failed">Failed to launch VR tester: %1$s</string>
+
     <string name="section_maint_title">Maintenance &amp; Diagnostics</string>
     <string name="section_maint_hint">Use only if hand tracking behaves abnormally</string>
     <string name="maint_reset_title">Reset Timing &amp; Hand Scale</string>

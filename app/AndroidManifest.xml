@@ -16,16 +16,31 @@
         android:supportsRtl="false"
         android:theme="@style/AppTheme">
 
+        <meta-data android:name="handtracking" android:value="1" />
+
         <activity
             android:name=".MainActivity"
             android:label="@string/app_name"
             android:exported="true"
             android:resizeableActivity="true"
             android:launchMode="singleTask">
+            <meta-data android:name="pvr.app.type" android:value="2d" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".HandTestActivity"
+            android:label="@string/hand_ext_test_title"
+            android:exported="true"
+            android:process=":xrtest"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden|density|navigation">
+            <meta-data android:name="pvr.app.type" android:value="vr" />
+            <meta-data android:name="pvr.display.orientation" android:value="180" />
         </activity>
 
     </application>
