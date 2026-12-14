@@ -90,7 +90,7 @@
     <string name="status_switching">Switching</string>
     <string name="status_switching_ellipsis">Switching…</string>
     <string name="status_restarting">Restarting</string>
-    <string name="status_ht_off">Hand Tracking Off</string>
+    <string name="status_ht_off">Hand Tracking Inactive</string>
     <string name="status_svc_offline">Service Offline</string>
     <string name="status_pending_sync">Pending Sync</string>
     <string name="status_unreported">Unreported</string>
@@ -108,7 +108,7 @@
     <string name="card_standby">Standby</string>
     <string name="card_cold_loading">Loading…</string>
     <string name="card_load_failed">Load Failed</string>
-    <string name="card_hint_ht_off">Enable Hand Tracking in PICO Settings to activate</string>
+    <string name="card_hint_ht_off">Put down your controllers to switch to hand tracking</string>
     <string name="card_hint_svc_off">Applies when tracking service starts</string>
     <string name="card_hint_wait_session">Waiting for hand-tracking session</string>
     <string name="card_hint_current">Active engine</string>
@@ -134,7 +134,7 @@
     <string name="pill_lib_missing">Stock Backup · Missing</string>
     <string name="pill_rt_offline">Tracking Service · Offline</string>
     <string name="pill_rt_pending">Runtime · Pending</string>
-    <string name="pill_rt_stopped">Runtime · Hand Tracking Off</string>
+    <string name="pill_rt_stopped">Runtime · Hand Tracking Inactive</string>
     <string name="pill_rt_running">Runtime · Active</string>
     <string name="pill_rt_synced">Runtime · Synced</string>
     <string name="pill_rt_state">Runtime · %1$s</string>
@@ -152,7 +152,7 @@
     <string name="banner_cold_loading_cancel">Loading Stock PICO engine in the background (6DoF unaffected) · Tap Quest card to cancel</string>
     <string name="banner_daemon_unreachable">Background helper did not respond. Please check: (1) reboot once after flashing the Magisk module, (2) verify PicoHandEnhance is enabled in Magisk, and (3) ensure this APK and the Magisk ZIP came from the same build/release. Tap any engine card to retry.</string>
     <string name="banner_svc_offline">Tracking service is not running. Your selection will apply once it starts.</string>
-    <string name="banner_ht_stopped">Hand tracking is currently disabled in PICO Settings. Enable Hand Tracking to activate.</string>
+    <string name="banner_ht_stopped">Hand tracking is inactive. Put down your controllers and bring your hands into view. If tracking does not start, check Hand Tracking in PICO Settings.</string>
     <string name="banner_stale">Tracking service is running but has not reported hand-tracking status yet (controller mode or recent restart).</string>
     <string name="banner_degraded">Quest engine fell back to Stock after an error. Tap the Quest card to retry recovery.</string>
     <string name="banner_stock_failed">Stock engine failed to load; Quest remains active. Tap the Stock card to retry.</string>
@@ -183,7 +183,7 @@
     <string name="toast_restart_failed">Restart failed (code=%1$d)%2$s</string>
     <string name="toast_refreshed">Status and logs refreshed</string>
     <string name="toast_daemon_unreachable">Background helper did not respond</string>
-    <string name="toast_ht_off_unacked">Hand tracking is currently off; %1$s was not processed (enable hand tracking and try again)</string>
+    <string name="toast_ht_off_unacked">%1$s was not applied. Try again when hand tracking is active.</string>
     <string name="toast_quest_init_failed">Quest initial load failed; use Restart Tracking Service to reload models</string>
     <string name="toast_token_pending">Submitted %1$s request; waiting for runtime confirmation</string>
     <string name="toast_saved_stopped">Saved setting; hand tracking is currently stopped (applies when active)</string>
@@ -195,7 +195,7 @@
     <string name="meta_reset_submitted">Reset request submitted (waiting for confirmation…)</string>
     <string name="meta_retry_submitted">Retry request submitted (waiting for confirmation…)</string>
     <string name="meta_action_done">Last %1$s: %2$s (applied)</string>
-    <string name="meta_action_stopped">Last %1$s: hand tracking off (not applied)</string>
+    <string name="meta_action_stopped">Last %1$s · hand tracking inactive (not applied)</string>
     <string name="meta_retry_need_restart">Last retry: Quest init failed; restart service</string>
     <string name="meta_action_pending">%1$s pending (waiting for active hand frame)</string>
     <string name="meta_action_failed">Last %1$s: failed</string>
