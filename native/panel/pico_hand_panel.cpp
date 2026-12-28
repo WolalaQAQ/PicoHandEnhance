@@ -60,6 +60,7 @@ constexpr const char* kStatusFallbackDir = "/data/misc/pvr/quest_hand_cache";
 constexpr const char* kStatusFileName = "runtime_status.txt";
 constexpr const char* kPropEnable = "persist.pxr.quest_hand.enable";
 constexpr const char* kPropDetInterval = "persist.pxr.quest_hand.det_interval";
+constexpr const char* kPropMenuGesture = "persist.pxr.quest_hand.menu_gesture";
 constexpr const char* kPropReset = "persist.pxr.quest_hand.reset";
 constexpr const char* kPropRetry = "persist.pxr.quest_hand.retry";
 constexpr const char* kPropMmEnable = "persist.pxr.multimodal.enable";
@@ -741,6 +742,7 @@ std::string build_status_payload(bool include_logs = true) {
     out += std::string("runtime_fresh=") + (runtime_fresh ? "1" : "0") + "\n";
     out += "prop_enable=" + read_sysprop(kPropEnable) + "\n";
     out += "prop_det_interval=" + read_sysprop(kPropDetInterval) + "\n";
+    out += "prop_menu_gesture=" + read_sysprop(kPropMenuGesture) + "\n";
     out += "prop_mm_enable=" + read_sysprop(kPropMmEnable) + "\n";
     out += "prop_mm_suppress=" + read_sysprop(kPropMmSuppress) + "\n";
     out += "prop_mm_suppress_cm=" + read_sysprop(kPropMmSuppressCm) + "\n";
@@ -971,6 +973,13 @@ void handle_request(int mb_fd, uid_t uid, const Request& req) {
             err_msg = "invalid det_interval value\n";
         } else {
             rc = run_exec({"/system/bin/setprop", kPropDetInterval, req.arg.c_str()}, &err_msg);
+        }
+    } else if (req.action == "set_menu_gesture") {
+        if (req.arg != "pico" && req.arg != "quest" && req.arg != "off") {
+            rc = 2;
+            err_msg = "invalid menu_gesture value\n";
+        } else {
+            rc = run_exec({"/system/bin/setprop", kPropMenuGesture, req.arg.c_str()}, &err_msg);
         }
     } else if (req.action == "reset_calib") {
         if (!is_digits(req.arg, 20)) {

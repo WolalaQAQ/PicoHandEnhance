@@ -21,6 +21,7 @@ final class MailboxClient {
     static final String ACTION_STATUS_POLL = "status_poll";
     static final String ACTION_SET_ENABLE = "set_enable";
     static final String ACTION_SET_DET_INTERVAL = "set_det_interval";
+    static final String ACTION_SET_MENU_GESTURE = "set_menu_gesture";
     static final String ACTION_RESET_CALIB = "reset_calib";
     static final String ACTION_RETRY_BACKEND = "retry_backend";
     static final String ACTION_SET_MM_ENABLE = "set_mm_enable";
@@ -89,6 +90,8 @@ final class MailboxClient {
                 s.enableVal = line.substring(12).trim();
             } else if (line.startsWith("prop_det_interval=")) {
                 s.detIntervalVal = line.substring(18).trim();
+            } else if (line.startsWith("prop_menu_gesture=")) {
+                s.menuGestureVal = line.substring(18).trim();
             } else if (line.startsWith("prop_mm_enable=")) {
                 s.mmEnableVal = line.substring(15).trim();
             } else if (line.startsWith("prop_mm_suppress=")) {
@@ -129,6 +132,8 @@ final class MailboxClient {
                     s.stockFailed = kv.substring(13).trim();
                 } else if (kv.startsWith("det_interval=")) {
                     s.rtDetInterval = kv.substring(13).trim();
+                } else if (kv.startsWith("menu_gesture=")) {
+                    s.rtMenuGesture = kv.substring(13).trim();
                 } else if (kv.startsWith("last_reset_applied=")) {
                     s.lastResetApplied = kv.substring(19).trim();
                 } else if (kv.startsWith("last_retry_applied=")) {

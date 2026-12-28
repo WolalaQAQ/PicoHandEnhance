@@ -35,6 +35,7 @@ public class MainActivity extends Activity {
     private static final String STOCK = "STOCK";
     private static final String[] CM_VALUES = {"10", "13", "16", "20"};
     private static final String[] DOM_VALUES = {"auto", "right", "left"};
+    private static final String[] MENU_GESTURE_VALUES = {"pico", "quest", "off"};
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -84,6 +85,10 @@ public class MainActivity extends Activity {
     private SegmentedControl detControl;
     private TextView detDesc;
     private TextView detMeta;
+
+    private SegmentedControl menuGestureControl;
+    private TextView menuGestureDesc;
+    private TextView menuGestureMeta;
 
     private Pill mmBadge;
     private TextView mmMeta;
@@ -156,7 +161,12 @@ public class MainActivity extends Activity {
                 : requestedQuest;
         boolean stockLoading = fresh && "1".equals(s.stockInitializing);
         boolean mismatch = fresh && !s.activeBackend.isEmpty() && (activeQuest != requestedQuest);
-        long delayMs = (!fresh || mismatch || stockLoading) ? 1500L : 4000L;
+        String wantDet = (s == null || s.detIntervalVal.isEmpty()) ? "3" : s.detIntervalVal;
+        boolean detPending = fresh && !s.rtDetInterval.isEmpty() && !wantDet.equals(s.rtDetInterval);
+        String wantMg = (s == null) ? "pico" : normalizeMenuGesture(s.menuGestureVal);
+        String rtMg = (s == null || s.rtMenuGesture.isEmpty()) ? "" : normalizeMenuGesture(s.rtMenuGesture);
+        boolean mgPending = fresh && !rtMg.isEmpty() && !wantMg.equals(rtMg);
+        long delayMs = (!fresh || mismatch || stockLoading || detPending || mgPending) ? 1500L : 4000L;
         mainHandler.postDelayed(autoSyncRunnable, delayMs);
     }
 
@@ -187,6 +197,7 @@ public class MainActivity extends Activity {
         col.addView(buildEngineSwitcher(), matchWrap(14));
         col.addView(buildEngineBanner(), matchWrap(12));
         col.addView(buildDetCard(), matchWrap(14));
+        col.addView(buildMenuGestureCard(), matchWrap(14));
 
         col.addView(sectionLabel(getString(R.string.section_mm_title), getString(R.string.section_mm_hint)), matchWrap(36));
         col.addView(buildMultimodalCard(), matchWrap(14));
@@ -327,6 +338,32 @@ public class MainActivity extends Activity {
                 },
                 this::onDetSegmentClicked);
         card.addView(detControl, matchWrap(16));
+        return card;
+    }
+
+    private View buildMenuGestureCard() {
+        LinearLayout card = card();
+        menuGestureMeta = Ui.text(this, "", 12.5f, Ui.TEXT_3, Ui.MONO);
+        card.addView(cardHeader(Glyph.HAND, getString(R.string.menu_gesture_title), menuGestureMeta, null), matchWrap(0));
+
+        menuGestureDesc = Ui.text(this, "", 14, Ui.TEXT_2, Ui.REGULAR);
+        menuGestureDesc.setLineSpacing(dpf(3), 1f);
+        menuGestureDesc.setMinLines(2);
+        card.addView(menuGestureDesc, matchWrap(14));
+
+        menuGestureControl = new SegmentedControl(this,
+                new String[]{
+                        getString(R.string.menu_gesture_seg_pico),
+                        getString(R.string.menu_gesture_seg_quest),
+                        getString(R.string.menu_gesture_seg_off)
+                },
+                new String[]{
+                        getString(R.string.menu_gesture_sub_pico),
+                        getString(R.string.menu_gesture_sub_quest),
+                        getString(R.string.menu_gesture_sub_off)
+                },
+                this::onMenuGestureSegmentClicked);
+        card.addView(menuGestureControl, matchWrap(16));
         return card;
     }
 
@@ -649,6 +686,36 @@ public class MainActivity extends Activity {
                         : getString(R.string.toast_det_every_n, nextVal));
     }
 
+    private void onMenuGestureSegmentClicked(int index) {
+        if (busy) return;
+        final String nextVal = MENU_GESTURE_VALUES[index];
+        String cur = normalizeMenuGesture(last.menuGestureVal);
+        if (last.daemonReachable && nextVal.equals(cur)) {
+            return;
+        }
+        menuGestureControl.setSelectedIndex(index);
+        String toast = "quest".equals(nextVal) ? getString(R.string.toast_menu_gesture_quest)
+                : "off".equals(nextVal) ? getString(R.string.toast_menu_gesture_off)
+                : getString(R.string.toast_menu_gesture_pico);
+        runMailboxAction(MailboxClient.ACTION_SET_MENU_GESTURE, nextVal, null, false, toast);
+    }
+
+    private static String normalizeMenuGesture(String raw) {
+        if (raw == null) return "pico";
+        String s = raw.trim().toLowerCase(Locale.US);
+        if (s.isEmpty() || "pico".equals(s) || "0".equals(s)) return "pico";
+        if ("quest".equals(s) || "1".equals(s)) return "quest";
+        if ("off".equals(s) || "2".equals(s)) return "off";
+        return s;
+    }
+
+    private String menuGestureLabel(String norm) {
+        if ("quest".equals(norm)) return getString(R.string.menu_gesture_seg_quest);
+        if ("off".equals(norm)) return getString(R.string.menu_gesture_seg_off);
+        if ("pico".equals(norm)) return getString(R.string.menu_gesture_seg_pico);
+        return norm;
+    }
+
     private void onMmToggle(String action, boolean wantOn, ToggleRow row, String onToast, String offToast) {
         if (busy) return;
         if (!last.daemonReachable) {
@@ -671,11 +738,18 @@ public class MainActivity extends Activity {
                 getString(R.string.toast_cm_set, nextVal));
     }
 
+    private static String normalizeDominantHand(String raw) {
+        if (raw == null) return "auto";
+        String s = raw.trim().toLowerCase(Locale.US);
+        if ("left".equals(s) || "0".equals(s)) return "left";
+        if ("right".equals(s) || "1".equals(s)) return "right";
+        return "auto";
+    }
+
     private void onDominantHandSegmentClicked(int index) {
         if (busy) return;
         final String nextVal = DOM_VALUES[index];
-        String curRaw = last.dominantHandVal == null ? "" : last.dominantHandVal.trim().toLowerCase(Locale.US);
-        String cur = ("left".equals(curRaw) || "right".equals(curRaw)) ? curRaw : "auto";
+        String cur = normalizeDominantHand(last.dominantHandVal);
         if (last.daemonReachable && nextVal.equals(cur)) {
             return;
         }
@@ -1138,7 +1212,12 @@ public class MainActivity extends Activity {
                 engineBanner.setVisibility(View.GONE);
                 detControl.setSelectedIndex(-1);
                 detMeta.setText(getString(R.string.mm_meta_reading));
+                detMeta.setTextColor(Ui.TEXT_3);
                 detDesc.setText("");
+                menuGestureControl.setSelectedIndex(-1);
+                menuGestureMeta.setText(getString(R.string.mm_meta_reading));
+                menuGestureMeta.setTextColor(Ui.TEXT_3);
+                menuGestureDesc.setText("");
                 setLogState(getString(R.string.log_state_connecting), Ui.ACCENT, true);
                 return;
             }
@@ -1150,7 +1229,12 @@ public class MainActivity extends Activity {
             showBanner(Glyph.WARN, Ui.AMBER, getString(R.string.banner_daemon_unreachable));
             detControl.setSelectedIndex(-1);
             detMeta.setText(getString(R.string.status_unknown));
+            detMeta.setTextColor(Ui.TEXT_3);
             detDesc.setText(getString(R.string.det_desc_disconnected));
+            menuGestureControl.setSelectedIndex(-1);
+            menuGestureMeta.setText(getString(R.string.status_unknown));
+            menuGestureMeta.setTextColor(Ui.TEXT_3);
+            menuGestureDesc.setText(getString(R.string.menu_gesture_desc_disconnected));
             ambient.setAccent(Ui.AMBER);
             setLogState(getString(R.string.log_state_disconnected), Ui.AMBER, false);
             return;
@@ -1288,6 +1372,36 @@ public class MainActivity extends Activity {
         detMeta.setText(propTag);
         detMeta.setTextColor(detPending ? Ui.AMBER : Ui.TEXT_3);
 
+        // System menu gesture
+        String mgNorm = normalizeMenuGesture(s.menuGestureVal);
+        int mgIndex = "pico".equals(mgNorm) ? 0 : "quest".equals(mgNorm) ? 1 : "off".equals(mgNorm) ? 2 : -1;
+        menuGestureControl.setSelectedIndex(mgIndex);
+        String domNorm = normalizeDominantHand(s.dominantHandVal);
+        String domHandName = "left".equals(domNorm)
+                ? getString(R.string.hand_ext_dom_left)
+                : getString(R.string.hand_ext_dom_right);
+        if (mgIndex == 0) {
+            menuGestureDesc.setText(getString(R.string.menu_gesture_desc_pico));
+        } else if (mgIndex == 1) {
+            menuGestureDesc.setText(getString(R.string.menu_gesture_desc_quest, domHandName));
+        } else if (mgIndex == 2) {
+            menuGestureDesc.setText(getString(R.string.menu_gesture_desc_off));
+        } else {
+            menuGestureDesc.setText(getString(R.string.menu_gesture_desc_custom, s.menuGestureVal));
+        }
+        String mgCfgText = s.menuGestureVal.isEmpty()
+                ? getString(R.string.menu_gesture_meta_default)
+                : menuGestureLabel(mgNorm);
+        String mgMetaText = getString(R.string.det_meta_cfg, mgCfgText);
+        String rtMgNorm = s.rtMenuGesture.isEmpty() ? "" : normalizeMenuGesture(s.rtMenuGesture);
+        boolean mgPending = fresh && !rtMgNorm.isEmpty() && !mgNorm.equals(rtMgNorm);
+        if (fresh && !rtMgNorm.isEmpty()) {
+            mgMetaText += getString(R.string.det_meta_rt, menuGestureLabel(rtMgNorm))
+                    + (mgPending ? getString(R.string.det_meta_pending) : "");
+        }
+        menuGestureMeta.setText(mgMetaText);
+        menuGestureMeta.setTextColor(mgPending ? Ui.AMBER : Ui.TEXT_3);
+
         if (lastLogRefreshClock.isEmpty()) {
             setLogState(getString(R.string.log_state_synced), Ui.SAGE, false);
         } else {
@@ -1348,8 +1462,8 @@ public class MainActivity extends Activity {
         }
         boolean extOn = !"0".equals(s.handExtEnableVal);
         handExtEnableRow.setChecked(extOn, true);
-        String domRaw = s.dominantHandVal == null ? "" : s.dominantHandVal.trim().toLowerCase(Locale.US);
-        int domIdx = "right".equals(domRaw) ? 1 : "left".equals(domRaw) ? 2 : 0;
+        String domNorm = normalizeDominantHand(s.dominantHandVal);
+        int domIdx = "right".equals(domNorm) ? 1 : "left".equals(domNorm) ? 2 : 0;
         dominantHandControl.setSelectedIndex(domIdx);
         String domLabel = domIdx == 1 ? getString(R.string.hand_ext_dom_right)
                 : domIdx == 2 ? getString(R.string.hand_ext_dom_left)
@@ -1520,6 +1634,7 @@ public class MainActivity extends Activity {
         optQuest.setEnabled(enginesEnabled);
         optStock.setEnabled(enginesEnabled);
         detControl.setEnabled(enabled);
+        menuGestureControl.setEnabled(enabled);
         mmEnableRow.setEnabled(enabled);
         mmSuppressRow.setEnabled(enabled);
         mmCmControl.setEnabled(enabled);

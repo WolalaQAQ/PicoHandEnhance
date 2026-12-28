@@ -13,6 +13,7 @@ final class StatusSnapshot {
     boolean runtimeFresh = false;
     String enableVal = "";
     String detIntervalVal = "";
+    String menuGestureVal = "";
     String mmEnableVal = "";
     String mmSuppressVal = "";
     String mmSuppressCmVal = "";
@@ -33,6 +34,7 @@ final class StatusSnapshot {
     String stockInitializing = "";
     String stockFailed = "";
     String rtDetInterval = "";
+    String rtMenuGesture = "";
     String lastResetApplied = "";
     String lastRetryApplied = "";
     String controllerMode = "";

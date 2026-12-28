@@ -36,6 +36,7 @@
 #include <unistd.h>
 
 #include "math3d.h"
+#include "menu_gesture_gate.h"
 #include "pico_handtracking_abi.h"
 #include "qrec_format.h"
 #include "quest_engine.h"
@@ -53,6 +54,8 @@ namespace {
 
 constexpr const char* kPropEnable            = "persist.pxr.quest_hand.enable";
 constexpr const char* kPropDetInterval       = "persist.pxr.quest_hand.det_interval";
+constexpr const char* kPropMenuGesture       = "persist.pxr.quest_hand.menu_gesture";
+constexpr const char* kPropDominantHand      = "persist.pxr.hand_ext.dominant_hand";
 constexpr const char* kPropReset             = "persist.pxr.quest_hand.reset";
 constexpr const char* kPropRetry             = "persist.pxr.quest_hand.retry";
 constexpr const char* kPropDebug             = "persist.pxr.quest_hand.debug";
@@ -497,6 +500,31 @@ public:
         stop_req_ = false;
         running_ = true;
         thread_ = std::thread(&MgPropPublisher::loop, this);
+    }
+
+    // Call before start() during initialize() so it never overlaps with loop() and preserves
+    // monotonic microgesture sequences across same-process stop/restart cycles.
+    void publish_initial_active(bool engine_active) {
+        MicrogestureEvent left{};
+        MicrogestureEvent right{};
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            last_active_ = engine_active;
+            left = last_left_;
+            right = last_right_;
+            has_last_ = true;
+            pending_ = false;
+        }
+        char buf[PROP_VALUE_MAX] = {};
+        std::snprintf(buf, sizeof(buf), "%d,%llu:%d:%lld,%llu:%d:%lld",
+                      engine_active ? 1 : 0,
+                      static_cast<unsigned long long>(left.seq),
+                      left.mg_class,
+                      static_cast<long long>(left.timestamp_ms),
+                      static_cast<unsigned long long>(right.seq),
+                      right.mg_class,
+                      static_cast<long long>(right.timestamp_ms));
+        (void)__system_property_set(kPropMicrogestureState, buf);
     }
 
     void set_engine_active(bool engine_active) {
@@ -1112,6 +1140,10 @@ public:
         input_frame_count_.store(0, std::memory_order_relaxed);
         desired_mode_.store(static_cast<int>(initial_mode), std::memory_order_relaxed);
         {
+            std::lock_guard<std::mutex> glk(menu_gate_mu_);
+            menu_router_.reset();
+        }
+        {
             std::lock_guard<std::mutex> elk(emit_mu_);
             switch_pending_ = false;
             pending_target_mode_ = start_mode;
@@ -1121,14 +1153,14 @@ public:
             active_mode_.store(static_cast<int>(start_mode), std::memory_order_release);
         }
 
+        // Synchronously publish initial Quest/Stock engine state BEFORE starting mg_pub_ / worker_
+        // so OpenXR clients (mm_layer.cpp) observe the active backend immediately on cold startup
+        // without overlapping loop() or resetting monotonic microgesture sequences.
+        mg_pub_.publish_initial_active(q_ok && start_mode == EngineMode::QUEST);
         if (q_ok) {
             mg_pub_.start();
             worker_active_.store(true, std::memory_order_release);
             worker_ = std::thread(&QuestHandTrackingRuntime::worker_loop, this);
-        }
-        {
-            std::lock_guard<std::mutex> elk(emit_mu_);
-            mg_pub_.set_engine_active(q_ok && start_mode == EngineMode::QUEST);
         }
 
         {
@@ -1238,6 +1270,7 @@ public:
     void on_stock_callback(SkeletonType& type, HandState& state) {
         HandStateCallback cb = nullptr;
         uint64_t stock_cb_gen = 0;
+        uint64_t cur_switch_gen = 0;
         {
             std::lock_guard<std::mutex> elk(emit_mu_);
             if (!initialized_.load(std::memory_order_acquire) ||
@@ -1249,6 +1282,7 @@ public:
                 (state.SampleTimeStamp <= 0 || state.SampleTimeStamp < stock_min_qtime_ns_)) {
                 return;
             }
+            cur_switch_gen = switch_gen_.load(std::memory_order_acquire);
             {
                 std::lock_guard<std::mutex> lk(cb_mu_);
                 cb = callback_;
@@ -1272,24 +1306,37 @@ public:
             }
         } cb_guard{this, stock_cb_gen};
 
+        // Filter on a local stack copy when a non-PICO menu gesture mode is active so we never
+        // mutate Stock libHandTracking_orig.so's internal static HandState buffer in place.
+        const auto mg_mode = static_cast<qmenu::MenuGestureMode>(menu_gesture_mode_.load(std::memory_order_relaxed));
+        const int hand_idx = (type == SkeletonType::HandLeft) ? 0
+                           : (type == SkeletonType::HandRight) ? 1 : -1;
+        HandState filtered_copy;
+        HandState* out_state = &state;
+        if (mg_mode != qmenu::MenuGestureMode::PICO && hand_idx >= 0) {
+            filtered_copy = state;
+            apply_menu_gesture_filter(hand_idx, cur_switch_gen, filtered_copy);
+            out_state = &filtered_copy;
+        }
+
         if (debug_log_.load(std::memory_order_relaxed)) {
             const uint64_t sc = stock_cb_count_.fetch_add(1, std::memory_order_relaxed);
             if ((sc % 30u) == 0u || (sc % 30u) == 1u) {
-                const auto& wp = state.BonePose[1].pose;
-                const auto& tp = state.BonePose[10].pose.Position;
-                const auto& rp = state.RootPose.pose;
+                const auto& wp = out_state->BonePose[1].pose;
+                const auto& tp = out_state->BonePose[10].pose.Position;
+                const auto& rp = out_state->RootPose.pose;
                 HT_LOGI("DBG STOCK h=%d st=0x%x wrist=(%.3f,%.3f,%.3f) q=(%.3f,%.3f,%.3f,%.3f) idx_tip=(%.3f,%.3f,%.3f) root=(%.3f,%.3f,%.3f) ptr=(%.3f,%.3f,%.3f)",
-                        static_cast<int>(type), static_cast<int>(state.Status),
+                        static_cast<int>(type), static_cast<int>(out_state->Status),
                         wp.Position.x, wp.Position.y, wp.Position.z,
                         wp.Orientation.x, wp.Orientation.y, wp.Orientation.z, wp.Orientation.w,
                         tp.x, tp.y, tp.z,
                         rp.Position.x, rp.Position.y, rp.Position.z,
-                        state.PointerPose.Position.x, state.PointerPose.Position.y, state.PointerPose.Position.z);
+                        out_state->PointerPose.Position.x, out_state->PointerPose.Position.y, out_state->PointerPose.Position.z);
             }
         }
         // Invoke host callback with ZERO internal locks held (eliminates reentrant deadlock).
         ScopedCallbackDepth cb_depth;
-        cb(type, state);
+        cb(type, *out_state);
     }
 
     int enqueue_frame(std::vector<pvr::alg_frame_item_t>& frames,
@@ -1639,6 +1686,8 @@ private:
         }
         const bool desired_stock =
             (desired_mode_.load(std::memory_order_acquire) == static_cast<int>(EngineMode::STOCK));
+        const auto cur_menu_mode =
+            static_cast<qmenu::MenuGestureMode>(menu_gesture_mode_.load(std::memory_order_relaxed));
         const uint64_t seq = status_seq_.fetch_add(1, std::memory_order_acq_rel) + 1;
         std::string text = std::string("active=") + (is_stock ? "STOCK" : "QUEST") +
                            "\ndesired=" + (desired_stock ? "STOCK" : "QUEST") +
@@ -1652,6 +1701,7 @@ private:
                            "\nstock_initializing=" + (stock_.is_initializing() ? "1" : "0") +
                            "\nstock_failed=" + (stock_.is_failed() ? "1" : "0") +
                            "\ndet_interval=" + std::to_string(det_iv) +
+                           "\nmenu_gesture=" + qmenu::mode_to_string(cur_menu_mode) +
                            "\nswitch_gen=" + std::to_string(gen) +
                            "\nlast_reset_applied=" + reset_applied +
                            "\nlast_retry_applied=" + retry_applied +
@@ -1664,6 +1714,7 @@ private:
         bool rec_changed = false;
         bool do_stock_retry = false;
         bool q_retry_cleared = false;
+        bool menu_cfg_changed = false;
         std::string retry_token_log;
         std::string next_rec_tag;
         EngineMode mode = EngineMode::QUEST;
@@ -1689,6 +1740,26 @@ private:
                     status_changed = true;
                     HT_LOGI("Updated %s=%d", kPropDetInterval, v);
                 }
+            }
+
+            // 2b. System menu gesture policy ("pico" | "quest" | "off", default "pico")
+            //     and dominant hand ("left" | "right" | "" -> default right, shared with OpenXR AIM).
+            const std::string mg_str = read_sysprop(kPropMenuGesture);
+            const qmenu::MenuGestureMode next_mg_mode = qmenu::parse_mode_string(mg_str.c_str());
+            const int prev_mg_mode =
+                menu_gesture_mode_.exchange(static_cast<int>(next_mg_mode), std::memory_order_relaxed);
+            if (!is_init && prev_mg_mode != static_cast<int>(next_mg_mode)) {
+                status_changed = true;
+                menu_cfg_changed = true;
+                HT_LOGI("Updated %s=%s", kPropMenuGesture, qmenu::mode_to_string(next_mg_mode));
+            }
+            const std::string dom_str = read_sysprop(kPropDominantHand);
+            const int next_dom = qmenu::parse_dominant_side_string(dom_str.c_str());
+            const int prev_dom = dominant_side_.exchange(next_dom, std::memory_order_relaxed);
+            if (!is_init && prev_dom != next_dom) {
+                menu_cfg_changed = true;
+                HT_LOGI("Updated %s=%s (dominant_side=%d)",
+                        kPropDominantHand, dom_str.empty() ? "auto(right)" : dom_str.c_str(), next_dom);
             }
 
             // 3. Temporal & scale calibration reset trigger (fires whenever string value changes).
@@ -1767,6 +1838,10 @@ private:
                 engine_.set_debug_overrides(cm, no_rnn, req_dump);
             }
         }
+        if (menu_cfg_changed) {
+            std::lock_guard<std::mutex> glk(menu_gate_mu_);
+            menu_router_.reset();
+        }
         if (do_stock_retry) {
             const bool s_cleared = stock_.reset_failed();
             HT_LOGI("Explicit backend retry triggered (%s=%s, quest_degraded_cleared=%d, stock_failed_cleared=%d)",
@@ -1788,6 +1863,13 @@ private:
             }
         }
         return mode;
+    }
+
+    void apply_menu_gesture_filter(int hand_idx, uint64_t gen, HandState& st) {
+        const auto mode = static_cast<qmenu::MenuGestureMode>(menu_gesture_mode_.load(std::memory_order_relaxed));
+        const int dom = dominant_side_.load(std::memory_order_relaxed);
+        std::lock_guard<std::mutex> glk(menu_gate_mu_);
+        menu_router_.apply(hand_idx, mode, dom, gen, st);
     }
 
     void emit_quest_output(uint64_t slot_gen,
@@ -1838,6 +1920,11 @@ private:
             ++emit_in_flight_;
         }
         EmitGuard emit_guard{this};
+
+        // Apply menu gesture gate inside the emit_in_flight_ fence (with zero locks held across
+        // callbacks and strictly fenced against QUEST <-> STOCK hot-switch generation changes).
+        apply_menu_gesture_filter(0, slot_gen, states[0]);
+        apply_menu_gesture_filter(1, slot_gen, states[1]);
 
         // Invoke Left callback with ZERO internal locks held, then release left_cb_gen and
         // recheck registration/generation/lifecycle before invoking Right (handles reentrant unregister/shutdown).
@@ -2129,6 +2216,10 @@ private:
     std::atomic<uint64_t> input_frame_count_{0};
     std::atomic<bool> debug_log_{false};
     std::atomic<uint64_t> stock_cb_count_{0};
+    std::atomic<int> menu_gesture_mode_{static_cast<int>(qmenu::MenuGestureMode::PICO)};
+    std::atomic<int> dominant_side_{1};
+    std::mutex menu_gate_mu_;
+    qmenu::MenuGestureRouter menu_router_;
 
     std::mutex emit_mu_;
     std::condition_variable emit_cv_;

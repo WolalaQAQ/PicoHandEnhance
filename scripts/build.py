@@ -7,7 +7,7 @@ Meta/PICO binaries or signing secrets:
   1. Temporary compile-time link stub for libtianti_shm_dynamic.so (never packaged)
   2. libHandTracking.so + quest_e2e_test + so_smoke_test (arm64-v8a)
   3. libopenxr_forwardloader.so (arm64-v8a + armeabi-v7a) + mm_layer_test + ARMv7 ABI check
-  4. Optional host mm_layer_test execution (Linux/Windows/macOS host C++ compiler)
+  4. Optional host unit tests (mm_layer_test + menu_gesture_gate_test)
   5. Companion APK (PicoHandEnhance.apk) signed with user/CI keystore or ephemeral dev key
   6. pico_hand_panel (arm64-v8a) compiled with the exact APK signing certificate SHA-256 pin
   7. Base Magisk module ZIP (PicoHandEnhance-base-v<version>.zip), prepare_assets.py, and SHA256SUMS.txt
@@ -618,35 +618,76 @@ def pack_base_magisk_zip(
         raise
 
 
-def run_host_mm_test(build_dir: Path) -> None:
+def resolve_host_cxx() -> list[str] | None:
     compiler = shutil.which("clang++") or shutil.which("g++")
-    if not compiler:
-        print("==> Skipping host mm_layer_test (no host clang++/g++ found on PATH)")
+    if compiler:
+        return [compiler]
+    zig = shutil.which("zig")
+    if zig:
+        return [zig, "c++"]
+    return None
+
+
+def run_host_mm_test(build_dir: Path) -> None:
+    cxx = resolve_host_cxx()
+    if not cxx:
+        print("==> Skipping host tests (no host clang++/g++/zig found on PATH)")
         return
     mm_dir = REPO_ROOT / "native" / "openxr_multimodal"
-    host_bin = build_dir / "host" / ("mm_layer_test.exe" if is_windows() else "mm_layer_test")
-    host_bin.parent.mkdir(parents=True, exist_ok=True)
+    ht_dir = REPO_ROOT / "native" / "handtracking"
+    abi_dir = REPO_ROOT / "native" / "abi"
+    host_dir = build_dir / "host"
+    host_dir.mkdir(parents=True, exist_ok=True)
+    ext = ".exe" if is_windows() else ""
+    win_defs = ["-D_CRT_SECURE_NO_WARNINGS"] if is_windows() else []
+    link_m = [] if is_windows() else ["-lm"]
+
+    mm_bin = host_dir / f"mm_layer_test{ext}"
     run_cmd(
         [
-            compiler,
+            *cxx,
             "-std=c++17",
             "-O2",
             "-Wall",
             "-Wextra",
             "-Werror",
+            *win_defs,
             f"-I{mm_dir}",
             str(mm_dir / "xrshell_hand_mesh.cpp"),
             str(mm_dir / "mm_layer.cpp"),
             str(mm_dir / "mm_layer_test.cpp"),
             "-o",
-            str(host_bin),
-            "-lm",
+            str(mm_bin),
+            *link_m,
         ]
     )
-    out = run_cmd([str(host_bin)], capture=True)
+    out = run_cmd([str(mm_bin)], capture=True)
     print(out.strip())
     if "ALL mm_layer_test CHECKS PASSED!" not in out:
         raise RuntimeError("Host mm_layer_test did not report PASS")
+
+    mg_bin = host_dir / f"menu_gesture_gate_test{ext}"
+    run_cmd(
+        [
+            *cxx,
+            "-std=c++17",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            *win_defs,
+            f"-I{ht_dir}",
+            f"-I{abi_dir}",
+            str(ht_dir / "menu_gesture_gate_test.cpp"),
+            "-o",
+            str(mg_bin),
+            *link_m,
+        ]
+    )
+    mg_out = run_cmd([str(mg_bin)], capture=True)
+    print(mg_out.strip())
+    if "ALL menu_gesture_gate_test CHECKS PASSED!" not in mg_out:
+        raise RuntimeError("Host menu_gesture_gate_test did not report PASS")
 
 
 def main() -> int:
@@ -668,7 +709,7 @@ def main() -> int:
         action="store_true",
         help="Generate a temporary dev keystore under build/ when no persistent keystore is supplied",
     )
-    parser.add_argument("--test-host", action="store_true", help="Compile and run host mm_layer_test")
+    parser.add_argument("--test-host", action="store_true", help="Compile and run host mm_layer_test and menu_gesture_gate_test")
     args = parser.parse_args()
 
     props = read_module_prop()

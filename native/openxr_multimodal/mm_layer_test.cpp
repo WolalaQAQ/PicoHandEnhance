@@ -790,6 +790,60 @@ void test_fb_aim_and_xrshell_compat() {
     CHECK(aim.pinchStrengthRing > 0.99f);
     CHECK(aim.pinchStrengthIndex < 0.01f);
 
+    // Quest engine active (pxr.quest_hand.mg active=1): intentional zero pinchStrength* (e.g.
+    // Quest-style menu gesture suppressing dominant index pinch) must NOT trigger Stock fallback.
+    pico_mm_xr::TestConfigOverrides q_ov;
+    q_ov.active = true;
+    q_ov.mg_override_active = true;
+    q_ov.mg_prop_override = "1,0:0:0,0:0:0";
+    pico_mm_xr::set_test_config_overrides(q_ov);
+    M.mock_aim_status = 0x3ULL;
+    M.mock_aim_pinch[0] = M.mock_aim_pinch[1] = M.mock_aim_pinch[2] = M.mock_aim_pinch[3] = 0.0f;
+    M.custom_joints[XR_HAND_JOINT_INDEX_TIP_EXT] = {0.005f, 0.0f, -0.15f}; // geometrically touching
+    CHECK(pfn_alht(aht_r, &li, &locs) == XR_SUCCESS);
+    CHECK((aim.status & XR_HAND_TRACKING_AIM_INDEX_PINCHING_BIT_FB) == 0);
+    CHECK((aim.status & XR_HAND_TRACKING_AIM_MIDDLE_PINCHING_BIT_FB) == 0);
+    CHECK(aim.pinchStrengthIndex == 0.0f);
+    CHECK(aim.pinchStrengthMiddle == 0.0f);
+
+    // Switching back to Stock at deadband (2.5 cm): previous Stock fallback_pinch hysteresis must
+    // have been cleared while Quest was active (must NOT stay latched as pinching).
+    q_ov.mg_prop_override = "0,0:0:0,0:0:0";
+    pico_mm_xr::set_test_config_overrides(q_ov);
+    M.custom_joints[XR_HAND_JOINT_MIDDLE_TIP_EXT] = {0.025f, 0.0f, -0.15f};
+    M.custom_joints[XR_HAND_JOINT_RING_TIP_EXT] = {0.025f, 0.0f, -0.15f};
+    M.custom_joints[XR_HAND_JOINT_INDEX_TIP_EXT] = {0.06f, 0.0f, -0.15f};
+    CHECK(pfn_alht(aht_r, &li, &locs) == XR_SUCCESS);
+    CHECK((aim.status & XR_HAND_TRACKING_AIM_MIDDLE_PINCHING_BIT_FB) == 0);
+    CHECK((aim.status & XR_HAND_TRACKING_AIM_RING_PINCHING_BIT_FB) == 0);
+
+    // Stock engine + Quest Pinch menu gesture: suppressed dominant index pinch (raw 0x0200 == 0)
+    // must NOT be geometrically resurrected, while middle pinch & non-dominant index pinch still work.
+    q_ov.menu_gesture_override = "quest";
+    pico_mm_xr::set_test_config_overrides(q_ov);
+    M.mock_aim_status = 0x3ULL; // raw 0x0200 == 0 (menu gate suppressed index pinch)
+    M.custom_joints[XR_HAND_JOINT_INDEX_TIP_EXT] = {0.005f, 0.0f, -0.15f};  // touching
+    M.custom_joints[XR_HAND_JOINT_MIDDLE_TIP_EXT] = {0.008f, 0.0f, -0.15f}; // touching
+    CHECK(pfn_alht(aht_r, &li, &locs) == XR_SUCCESS);
+    CHECK((aim.status & XR_HAND_TRACKING_AIM_INDEX_PINCHING_BIT_FB) == 0);
+    CHECK(aim.pinchStrengthIndex == 0.0f);
+    CHECK((aim.status & XR_HAND_TRACKING_AIM_MIDDLE_PINCHING_BIT_FB) != 0);
+    CHECK(aim.pinchStrengthMiddle > 0.99f);
+
+    // Stock engine + Quest Pinch: real dominant palm-away index click (raw 0x0200 != 0) works normally
+    M.mock_aim_status = 0x0203ULL;
+    CHECK(pfn_alht(aht_r, &li, &locs) == XR_SUCCESS);
+    CHECK((aim.status & XR_HAND_TRACKING_AIM_INDEX_PINCHING_BIT_FB) != 0);
+    CHECK(aim.pinchStrengthIndex > 0.99f);
+
+    // Stock engine + Quest Pinch: non-dominant hand (Left) keeps geometric index pinch & MENU_PRESSED
+    M.mock_aim_status = 0x0403ULL; // SYSTEM_GESTURE (0x0400), no raw 0x0200 yet
+    CHECK(pfn_alht(aht_l, &li, &locs) == XR_SUCCESS);
+    CHECK((aim.status & XR_HAND_TRACKING_AIM_INDEX_PINCHING_BIT_FB) != 0);
+    CHECK((aim.status & XR_HAND_TRACKING_AIM_MENU_PRESSED_BIT_FB) != 0);
+    CHECK(aim.pinchStrengthIndex > 0.99f);
+    pico_mm_xr::set_test_config_overrides(pico_mm_xr::TestConfigOverrides{});
+
     CHECK(get_proc<PFN_xrDestroyInstance>(ainst, "xrDestroyInstance")(ainst) == XR_SUCCESS);
 }
 

@@ -34,6 +34,23 @@
     <string name="det_meta_pending"> (pending)</string>
     <string name="det_meta_ctrl_cap"> · 30Hz≤2</string>
 
+    <string name="menu_gesture_title">System Menu Gesture</string>
+    <string name="menu_gesture_seg_pico">Stock PICO</string>
+    <string name="menu_gesture_seg_quest">Quest Pinch</string>
+    <string name="menu_gesture_seg_off">Off</string>
+    <string name="menu_gesture_sub_pico">Default</string>
+    <string name="menu_gesture_sub_quest">No fist</string>
+    <string name="menu_gesture_sub_off">Disabled</string>
+    <string name="menu_gesture_desc_pico">Uses PICO\'s built-in palm-facing fist gestures for the system menu and recenter (both Quest and Stock engines).</string>
+    <string name="menu_gesture_desc_quest">Dominant hand (%1$s) palm-facing open index pinch opens the menu (short) or recenters (hold); non-dominant hand keeps in-app MENU_PRESSED; fists do nothing.</string>
+    <string name="menu_gesture_desc_off">Disables system menu, recenter, and palm system-gesture signals (including AIM MENU_PRESSED) on both hands.</string>
+    <string name="menu_gesture_desc_custom">Custom menu gesture mode (%1$s). Tap any preset to restore.</string>
+    <string name="menu_gesture_desc_disconnected">Connect to the background helper to view system menu gesture settings.</string>
+    <string name="menu_gesture_meta_default">Stock PICO (Default)</string>
+    <string name="toast_menu_gesture_pico">System menu gesture restored to Stock PICO</string>
+    <string name="toast_menu_gesture_quest">Quest-style pinch menu gesture enabled</string>
+    <string name="toast_menu_gesture_off">System menu gestures disabled</string>
+
     <string name="section_mm_title">OpenXR Multimodal</string>
     <string name="section_mm_hint">Simultaneous hands and controllers (XR_META_simultaneous_hands_and_controllers)</string>
     <string name="mm_title">Multimodal Extension Layer</string>
@@ -59,7 +76,7 @@
     <string name="hand_ext_toggle_title">Enable Standard Hand Extensions</string>
     <string name="hand_ext_toggle_desc">Advertises XR_FB_hand_tracking_aim (v2), XR_FB_hand_tracking_mesh (v3), XR_EXT_hand_tracking_data_source, and XR_META_hand_tracking_microgestures (applies on next app launch).</string>
     <string name="hand_ext_dom_title">Dominant Hand</string>
-    <string name="hand_ext_dom_desc">Controls AIM DOMINANT_HAND bit and non-dominant MENU_PRESSED synthesis (applies immediately).</string>
+    <string name="hand_ext_dom_desc">Controls AIM DOMINANT_HAND / non-dominant MENU_PRESSED and which hand triggers Quest Pinch system menu (applies immediately).</string>
     <string name="hand_ext_dom_auto">Auto (Right)</string>
     <string name="hand_ext_dom_right">Right</string>
     <string name="hand_ext_dom_left">Left</string>

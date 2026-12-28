@@ -27,13 +27,14 @@ jobs:
       - name: Install Python test dependency
         run: python3 -m pip install --no-cache-dir numpy
 
-      - name: Compile and run host mm_layer_test
+      - name: Compile and run host native unit tests
         run: |
           set -euo pipefail
           CXX="$(command -v clang++ || command -v g++)"
           mkdir -p build/host
           "$CXX" -std=c++17 -O2 -Wall -Wextra -Werror \
             -Inative/openxr_multimodal \
+            native/openxr_multimodal/xrshell_hand_mesh.cpp \
             native/openxr_multimodal/mm_layer.cpp \
             native/openxr_multimodal/mm_layer_test.cpp \
             -o build/host/mm_layer_test \
@@ -41,6 +42,16 @@ jobs:
           OUT="$(./build/host/mm_layer_test)"
           printf '%s\n' "$OUT"
           grep -Fq "ALL mm_layer_test CHECKS PASSED!" <<<"$OUT"
+
+          "$CXX" -std=c++17 -O2 -Wall -Wextra -Werror \
+            -Inative/handtracking \
+            -Inative/abi \
+            native/handtracking/menu_gesture_gate_test.cpp \
+            -o build/host/menu_gesture_gate_test \
+            -lm
+          MG_OUT="$(./build/host/menu_gesture_gate_test)"
+          printf '%s\n' "$MG_OUT"
+          grep -Fq "ALL menu_gesture_gate_test CHECKS PASSED!" <<<"$MG_OUT"
 
       - name: Run Python unit tests and repository checks
         run: |

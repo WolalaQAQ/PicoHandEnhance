@@ -40,6 +40,7 @@ namespace {
 constexpr const char* kPropMultimodalEn   = "persist.pxr.multimodal.enable";
 constexpr const char* kPropHandExtEn      = "persist.pxr.hand_ext.enable";
 constexpr const char* kPropDominantHand   = "persist.pxr.hand_ext.dominant_hand";
+constexpr const char* kPropMenuGesture    = "persist.pxr.quest_hand.menu_gesture";
 constexpr const char* kPropSuppressHeld   = "persist.pxr.multimodal.suppress_held";
 constexpr const char* kPropSuppressCm     = "persist.pxr.multimodal.suppress_cm";
 constexpr const char* kPropActiveInputDev = "pvr.active.input_device";
@@ -396,6 +397,25 @@ int map_mg_class_to_slot(int side, int mg_class) {
     }
 }
 
+bool is_quest_menu_gesture_active() {
+    std::string val;
+    {
+        std::lock_guard<std::mutex> lk(G().mu);
+        if (G().test_cfg.active && !G().test_cfg.menu_gesture_override.empty()) {
+            val = G().test_cfg.menu_gesture_override;
+        }
+    }
+    if (val.empty()) {
+        val = read_sysprop(kPropMenuGesture);
+    }
+    std::string low;
+    for (char c : val) {
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
+        low.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c);
+    }
+    return (low == "quest" || low == "1");
+}
+
 bool is_zh_locale() {
     std::string loc;
     {
@@ -424,8 +444,13 @@ int get_configured_dominant_side() {
     if (dom.empty()) {
         dom = read_sysprop(kPropDominantHand);
     }
-    if (dom == "left" || dom == "LEFT" || dom == "0") return 0;
-    if (dom == "right" || dom == "RIGHT" || dom == "1") return 1;
+    std::string low;
+    for (char c : dom) {
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
+        low.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c);
+    }
+    if (low == "left" || low == "0") return 0;
+    if (low == "right" || low == "1") return 1;
     return -1;
 }
 
@@ -3259,12 +3284,27 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrLocateHandJointsEXT(
                 clamp01(aim->pinchStrengthLittle),
             };
 
-            // Geometric fallback for Stock PICO engine (which leaves HandState::Pinches & PinchStrength at 0).
+            // Geometric fallback ONLY when Stock PICO engine is active (Quest engine populates
+            // HandState::Pinches & PinchStrength directly, and may intentionally suppress index
+            // pinch during Quest-style system menu gestures without wanting geometric resurrection).
             const bool all_strengths_zero =
                 (ps[0] == 0.0f && ps[1] == 0.0f && ps[2] == 0.0f && ps[3] == 0.0f);
-            if (all_strengths_zero &&
+            const bool run_stock_fallback = all_strengths_zero && !read_mg_snapshot().engine_active;
+            if (!run_stock_fallback) {
+                std::lock_guard<std::mutex> lk(G().mu);
+                auto hit = G().hand_trackers.find(handTracker);
+                if (hit != G().hand_trackers.end() && hit->second.obj_id == ht_obj_id) {
+                    for (int f = 0; f < 4; ++f) hit->second.fallback_pinch[f] = false;
+                }
+            }
+            if (run_stock_fallback &&
                 locations->jointLocations != nullptr &&
                 locations->jointCount >= XR_HAND_JOINT_COUNT_EXT) {
+                // On Stock engine with Quest-style menu gesture active, menu_gesture_gate.h clears
+                // HandState::Status kInputStateValid (mapped to raw 0x0200) on the dominant hand
+                // during suppressed menu/closed-hand pinches; do not geometrically resurrect index pinch.
+                const bool suppress_dom_index_fallback =
+                    is_quest_menu_gesture_active() && (side == dominant_side) && ((raw & 0x0200ULL) == 0);
                 const auto& j_thumb = locations->jointLocations[XR_HAND_JOINT_THUMB_TIP_EXT];
                 if ((j_thumb.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) &&
                     vec3_finite(j_thumb.pose.position)) {
@@ -3300,6 +3340,11 @@ XRAPI_ATTR XrResult XRAPI_CALL mm_xrLocateHandJointsEXT(
                         }
                     }
                     for (int f = 0; f < 4; ++f) {
+                        if (f == 0 && suppress_dom_index_fallback) {
+                            ps[0] = 0.0f;
+                            fb_pinch[0] = false;
+                            continue;
+                        }
                         const auto& j_tip = locations->jointLocations[kTipIdx[f]];
                         if ((j_tip.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) &&
                             vec3_finite(j_tip.pose.position)) {

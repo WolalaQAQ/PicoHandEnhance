@@ -26,6 +26,7 @@ struct TestConfigOverrides {
     int64_t     now_mono_ms_override = 0;
     std::string locale_override;        // e.g. "zh-CN" or "en-US"
     std::string dominant_hand_override; // e.g. "left" or "right"
+    std::string menu_gesture_override;  // e.g. "pico", "quest", or "off"
     bool        mesh_apk_override_active = false;
     std::string mesh_apk_path_override; // empty = unavailable, or path to synthetic/real APK
 };
