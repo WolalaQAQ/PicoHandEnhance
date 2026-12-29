@@ -2,7 +2,7 @@
 
 # PicoHandEnhance
 
-**为 PICO 4 / PICO 4 Pro 与 PICO Neo 3 带来原生 Hexagon HTA 加速的 Quest 2 v2.10.0 热切换手部追踪，以及系统级 `XR_META_simultaneous_hands_and_controllers` OpenXR 多模态支持。**
+**为 PICO 4 / PICO 4 Pro 与 PICO Neo 3 带来原生 Hexagon HTA 加速的 Quest 2 v2.10.0 热切换手部追踪、可选 Quest 风格捏合菜单手势，以及系统级 OpenXR 多模态与标准手部追踪扩展支持。**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/PICO%204%20%2F%20Neo%203-PICO%20OS%205.13.7-orange.svg)](#环境要求)
@@ -24,9 +24,9 @@
 ## 主要功能
 
 - **原生 Hexagon HTA 运行 Quest 2 v2.10.0 手追**：在头显的高通 HTA 上执行 `DETV62` 手部检测与 `DPEV30MG`（`_image_encoder` + `_fusion`），在 CPU 上执行 `MGV30MG` 微手势推理，完整对接 PICO `pvrtrackingservice` ABI 与 `HandDetectToSlam` 共享内存。
-- **双引擎实时热切换**：无需重启即可在 Quest 2 与 PICO 原厂手追之间 1 帧热切，支持在线调节检测间隔（`1–6` 帧）、重置在线标定与重试后端初始化。
-- **系统级 OpenXR 多模态扩展层**：通过 Magisk 挂载 64/32 位 `libopenxr_forwardloader.so`，向支持该扩展的 OpenXR 应用暴露标准 `XR_META_simultaneous_hands_and_controllers`，支持握柄手部防鬼手抑制距离调节；若底层运行时已原生支持该扩展则自动透明直通。
-- **免 Root 中英双语配套应用（`com.pico.handenhance`）**：零 Android 权限、零 `su`/子进程执行、零联网权限，随系统语言自动切换简体中文/英文。应用仅通过应用沙盒内的文件邮箱与模块自带的 `pico_hand_panel` 守护进程通信，后者强制校验包 UID、目录 inode 及编译期固化的 APK 签名证书 SHA-256。
+- **双引擎实时热切换与系统菜单手势模式**：无需重启即可在 Quest 2 与 PICO 原厂手追之间 1 帧热切，支持在线调节检测间隔（`1–6` 帧）、双引擎通用的系统菜单手势模式（**PICO 原厂**默认、**Quest 捏合**防握拳误触且保留非惯用手应用内 `MENU_PRESSED`、或**禁用**），以及重置在线标定与重试后端初始化。
+- **系统级 OpenXR 多模态与标准手部扩展层**：通过 Magisk 挂载 64/32 位 `libopenxr_forwardloader.so`，向 OpenXR 应用暴露 `XR_META_simultaneous_hands_and_controllers`（支持握柄防鬼手抑制距离调节）、`XR_FB_hand_tracking_aim`（v2）、`XR_FB_hand_tracking_mesh`（v3，运行时从头显本机 `XRShell.apk` 解析手部网格）、`XR_EXT_hand_tracking_data_source`（v1）与 `XR_META_hand_tracking_microgestures`（v1）；底层运行时原生支持的扩展自动透明直通。
+- **免 Root 中英双语配套应用（`com.pico.handenhance`）**：零 Android 权限、零 `su`/子进程执行、零联网权限，随系统语言自动切换简体中文/英文，并内置 90 Hz OpenXR VR 实时测试界面，用于直接核对网格、射线、四指捏合、微手势与多模态追踪。应用仅通过应用沙盒内的文件邮箱与模块自带的 `pico_hand_panel` 守护进程通信，后者强制校验包 UID、目录 inode 及编译期固化的 APK 签名证书 SHA-256。
 
 ## 环境要求
 
@@ -94,15 +94,17 @@ python prepare_assets.py --quest-dir "/path/to/etc/handtracking/runtime" --base-
 ## 配套应用
 
 在头显应用列表中打开 **PicoHandEnhance**（自动跟随系统简中/英文）即可：
-- 实时查看追踪服务状态、当前生效引擎、原厂库备份状态与 OpenXR 多模态层挂载状态。
+- 实时查看追踪服务状态、当前生效引擎、原厂库备份状态与 OpenXR 扩展层挂载状态。
 - 一键 1 帧热切换 **Quest 2** 与 **PICO 原厂** 手部追踪，无需重启追踪服务。
 - 调节检测频率（`1–6` 帧，默认每 `3` 帧；30 Hz 手柄模式自动上限 `2`）。
+- 切换**系统菜单手势**模式（即时生效，Quest 2 与 PICO 原厂引擎通用）：**PICO 原厂**（默认）、**Quest 捏合**（惯用手掌心朝内开手食指短捏打开系统菜单、长捏重置视角；非惯用手保留应用内 `MENU_PRESSED`；双手握拳均不误触）或**禁用**（关闭双手掌心系统手势信号）。
 - 开关系统级 OpenXR 多模态扩展（`XR_META_simultaneous_hands_and_controllers`）、握柄防鬼手抑制及抑制距离（`10` / `13` / `16` / `20` cm；下次启动 OpenXR 应用生效）。
+- 开关标准 OpenXR 手部扩展（`XR_FB_hand_tracking_aim`、`XR_FB_hand_tracking_mesh`、`XR_EXT_hand_tracking_data_source`、`XR_META_hand_tracking_microgestures`），设置**惯用手**（自动（右）/ 右手 / 左手，同时控制 AIM `DOMINANT_HAND`/`MENU_PRESSED` 与 **Quest 捏合**系统菜单归属），并启动内置 90 Hz VR 手势与扩展实时测试界面。
 - 重置在线时序/手尺标定、重试后端加载或重启追踪服务。
 
 ## 从源码构建
 
-跨平台构建脚本 `scripts/build.py` 针对 Android API 29 编译全部原生目标（通过纯空壳 ABI Stub 链接 `libtianti_shm_dynamic.so`），执行严格的 ELF/ABI 校验与宿主机 `mm_layer_test`，通过环境变量安全传入签名密钥（不出现在命令行或日志中），并将签名证书 SHA-256 自动编入 `pico_hand_panel`，最终打包出纯开源基础 Magisk ZIP。
+跨平台构建脚本 `scripts/build.py` 针对 Android API 29 编译全部原生目标（通过纯空壳 ABI Stub 链接 `libtianti_shm_dynamic.so`），执行严格的 ELF/ABI 校验与宿主机单元测试（`mm_layer_test` 与 `menu_gesture_gate_test`），通过环境变量安全传入签名密钥（不出现在命令行或日志中），并将签名证书 SHA-256 自动编入 `pico_hand_panel`，最终打包出纯开源基础 Magisk ZIP。
 
 构建依赖：Android NDK `26.1.10909125`、Android SDK Platform `android-35` 与 Build-Tools `35.0.0`、JDK 17+、Python 3.10+。
 

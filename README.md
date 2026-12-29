@@ -2,7 +2,7 @@
 
 # PicoHandEnhance
 
-**Quest 2 v2.10.0 HTA hand tracking (hot-switchable) and system-wide `XR_META_simultaneous_hands_and_controllers` OpenXR multimodal support for PICO 4 / PICO 4 Pro and PICO Neo 3.**
+**Quest 2 v2.10.0 HTA hand tracking (hot-switchable), optional Quest-style pinch menu gestures, and system-wide OpenXR multimodal & standard hand-tracking extensions for PICO 4 / PICO 4 Pro and PICO Neo 3.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/PICO%204%20%2F%20Neo%203-PICO%20OS%205.13.7-orange.svg)](#requirements)
@@ -24,9 +24,9 @@ This repository and its GitHub Releases distribute **open-source code and open-s
 ## Features
 
 - **Native Hexagon HTA Quest 2 v2.10.0 pipeline**: Runs `DETV62` (hand detection) and `DPEV30MG` (`_image_encoder` + `_fusion`) on the headset's Qualcomm HTA alongside `MGV30MG` microgesture inference on CPU, wired directly into PICO's `pvrtrackingservice` ABI and `HandDetectToSlam` shared memory.
-- **Live dual-engine hot-switching**: Switch between the Quest engine and stock PICO hand tracking without rebooting, tune detection cadence (`1–6` frames), reset online calibration, or retry backend initialization on the fly.
-- **System-wide OpenXR multimodal layer**: Replaces 64-bit and 32-bit `libopenxr_forwardloader.so` via Magisk to expose `XR_META_simultaneous_hands_and_controllers` with configurable held-controller hand suppression distance. If an underlying runtime natively supports the extension, the layer passes calls straight through.
-- **Rootless bilingual companion app (`com.pico.handenhance`)**: Zero Android permissions, zero `su` execution, and zero network access, localized in English and Simplified Chinese. It communicates with the module-owned `pico_hand_panel` daemon strictly through an app-sandbox file mailbox authenticated by package UID, inode, and compile-time pinned APK certificate SHA-256.
+- **Live dual-engine hot-switching & system menu gesture modes**: Switch between the Quest engine and stock PICO hand tracking without rebooting, tune detection cadence (`1–6` frames), choose between **Stock PICO** (default), **Quest Pinch** (dominant-hand palm-facing open index pinch opens the menu or recenters on hold while fists are ignored and the non-dominant hand keeps in-app `MENU_PRESSED`), or **Off** across both engines, reset online calibration, or retry backend initialization on the fly.
+- **System-wide OpenXR multimodal & standard hand-tracking extensions**: Replaces 64-bit and 32-bit `libopenxr_forwardloader.so` via Magisk to expose `XR_META_simultaneous_hands_and_controllers` (with configurable held-controller hand suppression distance), `XR_FB_hand_tracking_aim` (v2), `XR_FB_hand_tracking_mesh` (v3, parsed at runtime from the headset's own `XRShell.apk`), `XR_EXT_hand_tracking_data_source` (v1), and `XR_META_hand_tracking_microgestures` (v1). Extensions natively supported by an underlying runtime pass straight through.
+- **Rootless bilingual companion app (`com.pico.handenhance`)**: Zero Android permissions, zero `su` execution, and zero network access, localized in English and Simplified Chinese, with a built-in 90 Hz OpenXR VR tester for verifying mesh, aim, pinch, microgestures, and simultaneous tracking live. It communicates with the module-owned `pico_hand_panel` daemon strictly through an app-sandbox file mailbox authenticated by package UID, inode, and compile-time pinned APK certificate SHA-256.
 
 ## Requirements
 
@@ -94,15 +94,17 @@ This creates `PicoHandEnhance-v1.0.1-ready.zip` next to the base ZIP (override w
 ## Companion App
 
 Open **PicoHandEnhance** in the headset launcher (automatically follows English or Simplified Chinese system language) to:
-- View live tracking service status, active engine, stock backup status, and OpenXR multimodal mount state.
+- View live tracking service status, active engine, stock backup status, and OpenXR layer mount state.
 - Hot-switch between **Quest 2** and **Stock PICO** hand tracking in 1 frame without restarting tracking.
 - Adjust detection cadence (`1` to `6` frames; default `3`, automatically capped at `2` in 30 Hz controller mode).
+- Switch **System Menu Gesture** between **Stock PICO** (default), **Quest Pinch** (dominant-hand palm-facing open index pinch opens the system menu or recenters on hold; non-dominant hand keeps in-app `MENU_PRESSED`; fists do nothing), and **Off** (disables palm system-gesture triggers on both hands). Applies live to both Quest 2 and Stock PICO engines.
 - Toggle system-wide OpenXR multimodal support (`XR_META_simultaneous_hands_and_controllers`), held-controller ghost-hand suppression, and suppression radius (`10` / `13` / `16` / `20` cm; applies on next OpenXR app launch).
+- Toggle standard OpenXR hand extensions (`XR_FB_hand_tracking_aim`, `XR_FB_hand_tracking_mesh`, `XR_EXT_hand_tracking_data_source`, `XR_META_hand_tracking_microgestures`), set **Dominant Hand** (`Auto (Right)` / `Right` / `Left`, controlling both AIM `DOMINANT_HAND`/`MENU_PRESSED` and which hand triggers **Quest Pinch**), and launch the built-in 90 Hz VR hand & extension tester.
 - Reset online hand-scale/timing calibration, retry backend loading, or restart the tracking service.
 
 ## Building from Source
 
-`scripts/build.py` compiles all native targets against Android API 29 (using a clean-room compile-time ABI stub for `libtianti_shm_dynamic.so`), runs strict ELF/ABI checks and host `mm_layer_test`, signs `PicoHandEnhance.apk` without exposing secrets in process arguments or logs, compiles the signing certificate SHA-256 into `pico_hand_panel`, and packs the open-source base Magisk ZIP.
+`scripts/build.py` compiles all native targets against Android API 29 (using a clean-room compile-time ABI stub for `libtianti_shm_dynamic.so`), runs strict ELF/ABI checks and host unit tests (`mm_layer_test` and `menu_gesture_gate_test`), signs `PicoHandEnhance.apk` without exposing secrets in process arguments or logs, compiles the signing certificate SHA-256 into `pico_hand_panel`, and packs the open-source base Magisk ZIP.
 
 Prerequisites: Android NDK `26.1.10909125`, Android SDK Platform `android-35` + Build-Tools `35.0.0`, JDK 17+, and Python 3.10+.
 
