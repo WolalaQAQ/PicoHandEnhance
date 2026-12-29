@@ -69,25 +69,25 @@ Connect your headset over ADB (used once to read the HTA opcode table from `/ven
 
 ```bash
 # Option A: Stream only needed blocks from a user-supplied full OTA URL
-python prepare_assets.py --quest-url "<YOUR_QUEST2_52371960014500150_ZIP_URL>" --base-zip PicoHandEnhance-base-v1.0.1.zip
+python prepare_assets.py --quest-url "<YOUR_QUEST2_52371960014500150_ZIP_URL>" --base-zip PicoHandEnhance-base-v1.1.0.zip
 
 # Option B: Read lazily from a local full OTA ZIP
-python prepare_assets.py --quest-ota "/path/to/quest2_hollywood_52371960014500150.zip" --base-zip PicoHandEnhance-base-v1.0.1.zip
+python prepare_assets.py --quest-ota "/path/to/quest2_hollywood_52371960014500150.zip" --base-zip PicoHandEnhance-base-v1.1.0.zip
 
 # Option C: Pack from an extracted Quest 2 runtime directory
-python prepare_assets.py --quest-dir "/path/to/etc/handtracking/runtime" --base-zip PicoHandEnhance-base-v1.0.1.zip
+python prepare_assets.py --quest-dir "/path/to/etc/handtracking/runtime" --base-zip PicoHandEnhance-base-v1.1.0.zip
 ```
 
-This creates `PicoHandEnhance-v1.0.1-ready.zip` next to the base ZIP (override with `--out-zip`). If you already pulled `/vendor/lib64/libhta_hexagon_runtime.so` locally, add `--pico-hta-so "/path/to/libhta_hexagon_runtime.so"` to run completely offline.
+This creates `PicoHandEnhance-v1.1.0-ready.zip` next to the base ZIP (override with `--out-zip`). If you already pulled `/vendor/lib64/libhta_hexagon_runtime.so` locally, add `--pico-hta-so "/path/to/libhta_hexagon_runtime.so"` to run completely offline.
 
 ### 4. Flash the module and install the companion app
 
 1. Push the prepared ZIP to your headset and install the companion app:
    ```bash
-   adb push PicoHandEnhance-v1.0.1-ready.zip /sdcard/Download/
-   adb install -r PicoHandEnhance-v1.0.1.apk
+   adb push PicoHandEnhance-v1.1.0-ready.zip /sdcard/Download/
+   adb install -r PicoHandEnhance-v1.1.0.apk
    ```
-2. Open **Magisk** on your PICO headset, tap **Modules → Install from storage**, and select `/sdcard/Download/PicoHandEnhance-v1.0.1-ready.zip`. During installation, `customize.sh` automatically backs up your headset's genuine stock `/system/lib64/libHandTracking.so` to `libHandTracking_orig.so`.
+2. Open **Magisk** on your PICO headset, tap **Modules → Install from storage**, and select `/sdcard/Download/PicoHandEnhance-v1.1.0-ready.zip`. During installation, `customize.sh` automatically backs up your headset's genuine stock `/system/lib64/libHandTracking.so` to `libHandTracking_orig.so`.
 3. **Reboot the headset once** so Magisk mounts `libHandTracking.so` and 64/32-bit `libopenxr_forwardloader.so` cleanly.
 4. Make sure **Hand Tracking** is enabled in PICO OS Settings.
 
@@ -104,7 +104,7 @@ Open **PicoHandEnhance** in the headset launcher (automatically follows English 
 
 ## Building from Source
 
-`scripts/build.py` compiles all native targets against Android API 29 (using a clean-room compile-time ABI stub for `libtianti_shm_dynamic.so`), runs strict ELF/ABI checks and host unit tests (`mm_layer_test` and `menu_gesture_gate_test`), signs `PicoHandEnhance.apk` without exposing secrets in process arguments or logs, compiles the signing certificate SHA-256 into `pico_hand_panel`, and packs the open-source base Magisk ZIP.
+`scripts/build.py` compiles all native targets against Android API 29 (using a clean-room compile-time ABI stub for `libtianti_shm_dynamic.so`), runs strict ELF/ABI checks and host unit tests (`mm_layer_test`, `menu_gesture_gate_test`, and `quest_mg30_test`), signs `PicoHandEnhance.apk` without exposing secrets in process arguments or logs, compiles the signing certificate SHA-256 into `pico_hand_panel`, and packs the open-source base Magisk ZIP.
 
 Prerequisites: Android NDK `26.1.10909125`, Android SDK Platform `android-35` + Build-Tools `35.0.0`, JDK 17+, and Python 3.10+.
 
@@ -119,7 +119,7 @@ export PHE_KEY_PASS="<KEY_PASS>"
 python scripts/build.py --keystore /path/to/release.keystore --key-alias "<KEY_ALIAS>" --test-host
 
 # Verify repository boundaries and unit tests
-python scripts/check_repo.py --base-zip build/release/PicoHandEnhance-base-v1.0.1.zip
+python scripts/check_repo.py --base-zip build/release/PicoHandEnhance-base-v1.1.0.zip
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
 

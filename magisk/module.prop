@@ -1,6 +1,6 @@
 id=pico_hand_enhance
 name=PicoHandEnhance
-version=1.0.1
-versionCode=2
+version=1.1.0
+versionCode=3
 author=WolalaQAQ
-description=Quest 2 v2.10.0 HTA Hand Tracking (hot-switchable) + system XR_META_simultaneous_hands_and_controllers OpenXR layer for PICO 4 / PICO Neo 3
+description=Quest 2 v2.10.0 HTA Hand Tracking (hot-switchable), optional Quest-style pinch menu gesture, and system OpenXR multimodal & standard hand-tracking extensions for PICO 4 / PICO Neo 3
