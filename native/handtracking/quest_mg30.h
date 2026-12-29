@@ -108,15 +108,17 @@ inline void run_conv1d_3tap(const Mg30Conv& c,
                             uint8_t* out) {
     const int cin = c.cin;
     const int cout = c.cout;
-    const int in_zp = c.in_zp;
     const double mult = c.mult;
     const double out_zp = static_cast<double>(c.out_zp);
 
-    int16_t x_sub[3 * kMaxCh];
+    // BoltNN / Hexagon OP_Caffe2_QuantizedConv2d_8x8to8 pre-bakes -in_zp * sum(w - w_zp)
+    // directly into the int32 bias (for HVX vrmpy(uint8 x, int8 w_sub)), so input activations
+    // must be multiplied as raw uint8 values without subtracting in_zp a second time.
+    int16_t x_raw[3 * kMaxCh];
     for (int ci = 0; ci < cin; ++ci) {
-        x_sub[ci]           = static_cast<int16_t>(static_cast<int>(t0[ci]) - in_zp);
-        x_sub[cin + ci]     = static_cast<int16_t>(static_cast<int>(t1[ci]) - in_zp);
-        x_sub[2 * cin + ci] = static_cast<int16_t>(static_cast<int>(t2[ci]) - in_zp);
+        x_raw[ci]           = static_cast<int16_t>(t0[ci]);
+        x_raw[cin + ci]     = static_cast<int16_t>(t1[ci]);
+        x_raw[2 * cin + ci] = static_cast<int16_t>(t2[ci]);
     }
 
     const int klen = 3 * cin;
@@ -126,7 +128,7 @@ inline void run_conv1d_3tap(const Mg30Conv& c,
         const int8_t* w_row = w_base + co * klen;
         int32_t acc = b_base[co];
         for (int j = 0; j < klen; ++j) {
-            acc += static_cast<int32_t>(x_sub[j]) * static_cast<int32_t>(w_row[j]);
+            acc += static_cast<int32_t>(x_raw[j]) * static_cast<int32_t>(w_row[j]);
         }
         out[co] = round_u8_even(static_cast<double>(acc) * mult + out_zp);
     }
@@ -135,22 +137,17 @@ inline void run_conv1d_3tap(const Mg30Conv& c,
 inline void run_conv1d_1tap(const Mg30Conv& c, const uint8_t* x, uint8_t* out) {
     const int cin = c.cin;
     const int cout = c.cout;
-    const int in_zp = c.in_zp;
     const double mult = c.mult;
     const double out_zp = static_cast<double>(c.out_zp);
 
-    int16_t x_sub[kMaxCh];
-    for (int ci = 0; ci < cin; ++ci) {
-        x_sub[ci] = static_cast<int16_t>(static_cast<int>(x[ci]) - in_zp);
-    }
-
+    // Pre-baked bias already absorbs -in_zp * sum(w - w_zp); multiply raw uint8 activations.
     const int8_t* w_base = c.w.data();
     const int32_t* b_base = c.b.data();
     for (int co = 0; co < cout; ++co) {
         const int8_t* w_row = w_base + co * cin;
         int32_t acc = b_base[co];
         for (int ci = 0; ci < cin; ++ci) {
-            acc += static_cast<int32_t>(x_sub[ci]) * static_cast<int32_t>(w_row[ci]);
+            acc += static_cast<int32_t>(x[ci]) * static_cast<int32_t>(w_row[ci]);
         }
         out[co] = round_u8_even(static_cast<double>(acc) * mult + out_zp);
     }

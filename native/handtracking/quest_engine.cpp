@@ -511,11 +511,12 @@ bool QuestEngine::update_microgesture_state(MicrogestureDetectorState& st,
                                             const float mg_probs[qmg30::kNumClasses],
                                             float local_conf,
                                             int64_t now_mono_ms) {
-    static constexpr float kTriggerProb = 0.34f;
-    static constexpr float kFastPeakProb = 0.48f;
+    // Match Quest 2 v2.10.0 libtrackingengines.so (0x173848c) single-frame peak threshold 0.3333f:
+    // MGV30MG outputs sharp 1-to-2 frame impulse peaks on discrete microgestures, so requiring
+    // 2 consecutive frames drops genuine single-frame peaks between 0.3333 and 0.48.
+    static constexpr float kTriggerProb = 0.3333f;
     static constexpr float kReleaseProb = 0.22f;
-    static constexpr int   kConsecutiveFrames = 2;
-    static constexpr int64_t kCooldownMs = 200;
+    static constexpr int64_t kCooldownMs = 180;
 
     if (!mg_ready || mg_probs == nullptr || !std::isfinite(local_conf) || local_conf < 0.35f) {
         st.reset_transient();
@@ -545,16 +546,9 @@ bool QuestEngine::update_microgesture_state(MicrogestureDetectorState& st,
         }
     }
 
-    if (top_cls >= qmg30::kSwipeTip && top_cls <= qmg30::kThumbTap && top_p >= kTriggerProb) {
-        if (top_cls == st.cand_cls) {
-            ++st.cand_frames;
-        } else {
-            st.cand_cls = top_cls;
-            st.cand_frames = 1;
-        }
-        const bool streak_ok = (st.cand_frames >= kConsecutiveFrames) || (top_p >= kFastPeakProb);
+    if (top_cls >= qmg30::kSwipeTip && top_cls <= qmg30::kThumbTap && top_p > kTriggerProb) {
         const bool cooldown_ok = (st.last_fire_ms == 0) || (now_mono_ms - st.last_fire_ms >= kCooldownMs);
-        if (streak_ok && cooldown_ok && top_cls != st.latched_cls) {
+        if (cooldown_ok && top_cls != st.latched_cls) {
             ++st.seq;
             st.latched_cls = top_cls;
             st.last_fire_ms = now_mono_ms;

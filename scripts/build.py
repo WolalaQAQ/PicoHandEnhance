@@ -689,6 +689,32 @@ def run_host_mm_test(build_dir: Path) -> None:
     if "ALL menu_gesture_gate_test CHECKS PASSED!" not in mg_out:
         raise RuntimeError("Host menu_gesture_gate_test did not report PASS")
 
+    qmg_bin = host_dir / f"quest_mg30_test{ext}"
+    run_cmd(
+        [
+            *cxx,
+            "-std=c++17",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-DQUEST_HOST_CPU_ONLY",
+            *win_defs,
+            f"-I{ht_dir}",
+            f"-I{abi_dir}",
+            str(ht_dir / "pico_camera_native.cpp"),
+            str(ht_dir / "quest_engine.cpp"),
+            str(ht_dir / "quest_mg30_test.cpp"),
+            "-o",
+            str(qmg_bin),
+            *link_m,
+        ]
+    )
+    qmg_out = run_cmd([str(qmg_bin)], capture=True)
+    print(qmg_out.strip())
+    if "ALL quest_mg30_test CHECKS PASSED!" not in qmg_out:
+        raise RuntimeError("Host quest_mg30_test did not report PASS")
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build PicoHandEnhance native libraries, APK, and base Magisk module.")

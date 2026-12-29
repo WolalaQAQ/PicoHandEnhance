@@ -53,6 +53,18 @@ jobs:
           printf '%s\n' "$MG_OUT"
           grep -Fq "ALL menu_gesture_gate_test CHECKS PASSED!" <<<"$MG_OUT"
 
+          "$CXX" -std=c++17 -O2 -Wall -Wextra -Werror -DQUEST_HOST_CPU_ONLY \
+            -Inative/handtracking \
+            -Inative/abi \
+            native/handtracking/pico_camera_native.cpp \
+            native/handtracking/quest_engine.cpp \
+            native/handtracking/quest_mg30_test.cpp \
+            -o build/host/quest_mg30_test \
+            -lm
+          QMG_OUT="$(./build/host/quest_mg30_test)"
+          printf '%s\n' "$QMG_OUT"
+          grep -Fq "ALL quest_mg30_test CHECKS PASSED!" <<<"$QMG_OUT"
+
       - name: Run Python unit tests and repository checks
         run: |
           set -euo pipefail

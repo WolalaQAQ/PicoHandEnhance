@@ -381,7 +381,7 @@ std::string canonical_microgesture_path(int side, int slot) {
 }
 
 // Verified Meta Quest 2 MGV30MG canonical class -> OpenXR XR_META_hand_tracking_microgestures slot:
-//   MGV30MG runs on canonical (right-hand) space where left hand is horizontally mirrored:
+//   DPEV30MG/MGV30MG runs in canonical left-hand space (right hand is horizontally mirrored at input):
 //   class 1 = SwipeTip (thumb toward index fingertip): Right hand = swipe_left (0), Left hand = swipe_right (1)
 //   class 2 = SwipeKnuckle (thumb toward index knuckle): Right hand = swipe_right (1), Left hand = swipe_left (0)
 //   class 3 = SwipeForward (2), class 4 = SwipeBackward (3), class 5 = ThumbTap (4).

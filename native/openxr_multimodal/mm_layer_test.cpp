@@ -769,7 +769,15 @@ void test_fb_aim_and_xrshell_compat() {
     CHECK((aim.status & XR_HAND_TRACKING_AIM_MENU_PRESSED_BIT_FB) != 0);
     pico_mm_xr::set_test_config_overrides(pico_mm_xr::TestConfigOverrides{});
 
-    // Stock PICO engine geometric fallback (runtime leaves pinchStrength* = 0 and Pinches = 0)
+    // Stock PICO engine geometric fallback (runtime leaves pinchStrength* = 0 and Pinches = 0).
+    // Explicitly override mg_prop_override="0,..." & menu_gesture="pico" so on-device runs remain
+    // deterministic even while Quest engine is live on the headset.
+    pico_mm_xr::TestConfigOverrides q_ov;
+    q_ov.active = true;
+    q_ov.mg_override_active = true;
+    q_ov.mg_prop_override = "0,0:0:0,0:0:0";
+    q_ov.menu_gesture_override = "pico";
+    pico_mm_xr::set_test_config_overrides(q_ov);
     M.mock_aim_status = 0x3ULL;
     M.mock_aim_pinch[0] = M.mock_aim_pinch[1] = M.mock_aim_pinch[2] = M.mock_aim_pinch[3] = 0.0f;
     M.use_custom_joints = true;
@@ -792,9 +800,6 @@ void test_fb_aim_and_xrshell_compat() {
 
     // Quest engine active (pxr.quest_hand.mg active=1): intentional zero pinchStrength* (e.g.
     // Quest-style menu gesture suppressing dominant index pinch) must NOT trigger Stock fallback.
-    pico_mm_xr::TestConfigOverrides q_ov;
-    q_ov.active = true;
-    q_ov.mg_override_active = true;
     q_ov.mg_prop_override = "1,0:0:0,0:0:0";
     pico_mm_xr::set_test_config_overrides(q_ov);
     M.mock_aim_status = 0x3ULL;
