@@ -144,6 +144,12 @@ adb shell "su -c 'touch /data/adb/modules/pico_hand_enhance/disable && reboot'"
 
 Because all system overrides are mounted via Magisk, disabling or removing the module restores the stock PICO hand-tracking and OpenXR libraries cleanly on the next boot.
 
+## Contributors
+
+- [@Deadofnothing](https://github.com/Deadofnothing) — PICO Neo 3 (`A7H10`) testing and compatibility support (PR #1)
+- [@YukinoStuki2](https://github.com/YukinoStuki2) — Inactive hand-tracking hint fix (PR #3)
+- [@SekiDesu01](https://github.com/SekiDesu01) — Quest-style pinch menu gesture proposal and testing (Issue #4)
+
 ## License
 
 [MIT](LICENSE)

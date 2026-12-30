@@ -144,6 +144,12 @@ adb shell "su -c 'touch /data/adb/modules/pico_hand_enhance/disable && reboot'"
 
 所有系统库覆盖均通过 Magisk 挂载实现，禁用或卸载模块并重启后即可完整恢复 PICO 原厂手追与 OpenXR 运行时。
 
+## 贡献者
+
+- [@Deadofnothing](https://github.com/Deadofnothing) — PICO Neo 3（`A7H10`）实测与兼容支持（PR #1）
+- [@YukinoStuki2](https://github.com/YukinoStuki2) — 手追会话暂停提示修复（PR #3）
+- [@SekiDesu01](https://github.com/SekiDesu01) — Quest 风格捏合菜单手势提议与实测（Issue #4）
+
 ## 开源协议
 
 [MIT](LICENSE)
